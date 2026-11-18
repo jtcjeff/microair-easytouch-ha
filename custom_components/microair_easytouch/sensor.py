@@ -44,6 +44,12 @@ SENSOR_DESCRIPTIONS: tuple[MicroAirSensorDescription, ...] = (
         value_fn=lambda d: d.current_temp,
     ),
     MicroAirSensorDescription(
+        key="operating_state",
+        name="Reported Operating State",
+        icon="mdi:hvac",
+        value_fn=lambda d: d.operating_state,
+    ),
+    MicroAirSensorDescription(
         key="outside_temperature",
         name="Outside Temperature",
         device_class=SensorDeviceClass.TEMPERATURE,
@@ -119,9 +125,16 @@ class MicroAirSensor(CoordinatorEntity, SensorEntity):
         return self.coordinator.data.get(self._zone)
 
     @property
-    def native_value(self) -> float | None:
+    def native_value(self) -> float | str | None:
         zd = self._zone_data
         return self.entity_description.value_fn(zd) if zd else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        zd = self._zone_data
+        if self.entity_description.key == "operating_state" and zd:
+            return {"current_mode_number": zd.current_mode_number}
+        return {}
 
     @property
     def available(self) -> bool:

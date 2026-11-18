@@ -58,7 +58,7 @@ class MicroAirData:
     zone: int = 0
 
     hvac_mode: HVACMode = HVACMode.OFF
-    hvac_action: HVACAction = HVACAction.OFF
+    hvac_action: HVACAction | None = HVACAction.OFF
 
     current_temp: float | None = None
     outside_temp: float | None = None
@@ -68,7 +68,9 @@ class MicroAirData:
     setpoint_low: float | None = None      # auto-mode heat setpoint
 
     fan_mode: str = "auto"
-    fan_state: str = "off"
+    fan_state: str = "unknown"
+    operating_state: str = "unknown"
+    current_mode_number: int | None = None
 
     # EasyTouch equipment source.  This is intentionally separate from the
     # generic HA HVAC mode because both Gas and Heat Pump report as "heat".
@@ -817,7 +819,13 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
 
                 # HVAC action from current_mode_num
                 cur_num = int(_safe(info, BLE_IDX_CURRENT_MODE) or 0)
-                cur_str = BLE_CURRENT_MODE_MAP.get(cur_num, "off")
+                zd.current_mode_number = cur_num
+                cur_str = BLE_CURRENT_MODE_MAP.get(cur_num)
+                zd.operating_state = (
+                    "Standby" if cur_str == "off" else
+                    cur_str.replace("_", " ").title() if cur_str else
+                    f"Unknown (code {cur_num})"
+                )
 
                 if zd.hvac_mode == HVACMode.OFF or 7 in param:
                     zd.hvac_action = HVACAction.OFF
@@ -836,8 +844,11 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
                         zd.hvac_action = HVACAction.HEATING
                     else:
                         zd.hvac_action = HVACAction.IDLE
-                else:
+                elif cur_str in ("off", "cycle_delay"):
                     zd.hvac_action = HVACAction.IDLE
+                else:
+                    zd.hvac_action = None
+                zd.fan_state = "on" if zd.hvac_action == HVACAction.FAN else "unknown"
 
             except Exception as exc:
                 _LOGGER.error("Zone %s parse error: %s  info=%r", zone_key, exc, info)
@@ -862,10 +873,12 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
             "Zone": zone,
             "Changes": {
                 "zone": zone,
-                "power": 0 if hvac_mode == HVACMode.OFF else 1,
                 "mode": device_mode,
             },
         }
+        zone_data = (self.data or {}).get(zone)
+        if hvac_mode != HVACMode.OFF and zone_data and zone_data.system_power is False:
+            command["Changes"]["power"] = 1
         if await self._send_command(command):
             await self.async_request_refresh()
 
@@ -882,10 +895,12 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
             "Zone": zone,
             "Changes": {
                 "zone": zone,
-                "power": 1,
                 "mode": device_mode,
             },
         }
+        zone_data = (self.data or {}).get(zone)
+        if zone_data and zone_data.system_power is False:
+            command["Changes"]["power"] = 1
         if await self._send_command(command):
             await self.async_request_refresh()
 
@@ -896,7 +911,7 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
         setpoint_high: float | None = None,
         setpoint_low: float | None = None,
     ) -> None:
-        changes: dict[str, Any] = {"zone": zone, "power": 1}
+        changes: dict[str, Any] = {"zone": zone}
         zone_data = (self.data or {}).get(zone)
         current_mode = zone_data.hvac_mode if zone_data else HVACMode.OFF
 
@@ -913,7 +928,7 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
         if setpoint_low is not None:
             changes["autoHeat_sp"] = int(setpoint_low)
 
-        if len(changes) > 2:
+        if len(changes) > 1:
             command = {"Type": "Change", "Zone": zone, "Changes": changes}
             if await self._send_command(command):
                 await self.async_request_refresh()

@@ -86,6 +86,7 @@ For each zone the integration creates:
 |---|---|---|
 | Zone N Thermostat | `climate` | Full HVAC control — mode, fan speed, setpoint |
 | Zone N Temperature | `sensor` | Current temperature reading |
+| Zone N Reported Operating State | `sensor` | Reported BLE operating code as a state, recorded in History and Logbook |
 | Reboot | `button` | Restart the thermostat *(Bluetooth only)* |
 
 Zones are named from their physical protocol IDs (for example, **Zone 1** and
@@ -109,6 +110,8 @@ CCC2 **3314082**, the physical zones were Zone 1 (living room) and Zone 3
 ### Bluetooth
 
 - Polling interval: **30 seconds**
+- Zone mode and setpoint changes address one zone. Global power is sent only when waking a powered-off thermostat; turning one zone off does not power down other zones.
+- The operating-state sensor reports the thermostat's current operating code. A configured fan mode describes the setting, not proof that the fan is running; undocumented codes are shown as unknown with their number.
 - Uses a single BLE connection per poll to query all zones at once
 - If you see `BLE busy (InProgress)` in the logs, another device (e.g. the phone app) has an open connection — it will resolve automatically on the next poll cycle
 - BLE range is typically 10–30 ft depending on walls and interference
