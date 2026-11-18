@@ -5,15 +5,66 @@
   "observation": "User confirmed physical Zone 1 fan running during this poll; Zone 3 physical fan state unknown",
   "global_power": "On",
   "bb01": {
-    "zone1": {"ambient": 73, "mode": "Cool/Heat Pump", "state": "Standby", "cool_setpoint": 74, "heat_setpoint": 67},
-    "zone3": {"ambient": 74, "mode": "Cool/Heat Pump", "state": "Standby", "cool_setpoint": 74, "heat_setpoint": 68}
+    "zone1": {
+      "ambient": 73,
+      "mode": "Cool/Heat Pump",
+      "state": "Standby",
+      "cool_setpoint": 74,
+      "heat_setpoint": 67
+    },
+    "zone3": {
+      "ambient": 74,
+      "mode": "Cool/Heat Pump",
+      "state": "Standby",
+      "cool_setpoint": 74,
+      "heat_setpoint": 68
+    }
   },
   "ff01": {
     "z_sts": {
-      "0": [67, 74, 69, 72, 72, 45, 1, 3, 128, 128, 10, 0, 73, 50, 0, 0],
-      "2": [68, 74, 71, 72, 72, 45, 0, 66, 128, 128, 10, 0, 74, 52, 0, 0]
+      "0": [
+        67,
+        74,
+        69,
+        72,
+        72,
+        45,
+        1,
+        3,
+        128,
+        128,
+        10,
+        0,
+        73,
+        50,
+        0,
+        0
+      ],
+      "2": [
+        68,
+        74,
+        71,
+        72,
+        72,
+        45,
+        0,
+        66,
+        128,
+        128,
+        10,
+        0,
+        74,
+        52,
+        0,
+        0
+      ]
     },
-    "prm": [0, 13, 38, 87],
+    "prm": [
+      0,
+      13,
+      38,
+      87
+    ],
     "hA": 0
   },
   "finding": "Operating code 0 and BB01 Standby do not describe the physically running Zone 1 fan. No BLE field is yet confirmed as a fan-running indicator. Array index 6 differs between zones but is also used as the fan-only setting, so it must not be treated as proof of fan operation.",
@@ -28,12 +79,106 @@
   "command_audit": {
     "observed_window": "2026-11-18T23:35:09Z through 2026-11-18T23:47:55Z",
     "outgoing_changes_observed": [
-      {"at": "2026-11-18T23:38:17Z", "zone": 0, "changes": {"zone": 0, "mode": 0}},
-      {"at": "2026-11-18T23:38:33Z", "zone": 0, "changes": {"zone": 0, "mode": 10}}
+      {
+        "at": "2026-11-18T23:38:17Z",
+        "zone": 0,
+        "changes": {
+          "zone": 0,
+          "mode": 0
+        }
+      },
+      {
+        "at": "2026-11-18T23:38:33Z",
+        "zone": 0,
+        "changes": {
+          "zone": 0,
+          "mode": 10
+        }
+      }
     ],
     "fan_setting_commands_observed": 0,
-    "latest_zone1_status": [67, 74, 69, 72, 72, 45, 1, 3, 128, 0, 10, 0, 71, 48, 0, 0],
+    "latest_zone1_status": [
+      67,
+      74,
+      69,
+      72,
+      72,
+      45,
+      1,
+      3,
+      128,
+      0,
+      10,
+      0,
+      71,
+      48,
+      0,
+      0
+    ],
     "interpretation": "In Heat/Cool mode 10, autoFan at index 9 is 0 (Off). fanOnly at index 6 is 1 (stored Low setting). The original integration for this MAC is disabled and no Home Assistant automation was found setting the EasyTouch fan. The active fork does not send fan changes during status polling. Debug logging did not cover earlier commands or prove how firmware uses the stored fanOnly setting outside Fan Only mode.",
     "reporting_fix": "Preserve fan-setting zero instead of converting it to the Auto default; Home Assistant reported fan mode Off after restart at 2026-11-18T23:46:25Z."
+  },
+  "paired_physical_observation": {
+    "captured_at": "2026-11-18T23:51:25Z",
+    "user_observation": {
+      "zone1_fan": "running",
+      "zone3_fan": "off"
+    },
+    "device_report": {
+      "global_power": "On",
+      "zone1": {
+        "mode": "Cool/Heat Pump",
+        "state": "Standby",
+        "ambient": 71,
+        "heat_setpoint": 67,
+        "cool_setpoint": 74
+      },
+      "zone3": {
+        "mode": "Cool/Heat Pump",
+        "state": "Standby",
+        "ambient": 74,
+        "heat_setpoint": 68,
+        "cool_setpoint": 74
+      }
+    },
+    "ff01_z_sts": {
+      "0": [
+        67,
+        74,
+        69,
+        72,
+        72,
+        45,
+        1,
+        3,
+        128,
+        0,
+        10,
+        0,
+        71,
+        48,
+        0,
+        0
+      ],
+      "2": [
+        68,
+        74,
+        71,
+        72,
+        72,
+        45,
+        0,
+        66,
+        128,
+        128,
+        10,
+        0,
+        74,
+        51,
+        0,
+        0
+      ]
+    },
+    "comparison": "Index 6 (stored fanOnly setting) is 1 for running Zone 1 and 0 for stopped Zone 3; both BB01 states and FF01 current mode numbers report Standby/0. This cross-zone association is not proof that index 6 is a live fan status bit. A same-zone on/off transition is needed."
   }
 }
