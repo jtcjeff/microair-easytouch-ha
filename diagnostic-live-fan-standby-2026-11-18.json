@@ -24,5 +24,16 @@
     "last_recorded_state_at": "2026-11-18T23:01:08Z",
     "connection_context": "BLE connection attempts timed out from 22:58 through 22:59 UTC before the 23:01 restart; a fresh post-restart raw BLE status was not captured for this follow-up.",
     "logbook_event_at": "2026-11-18T23:13:25Z"
+  },
+  "command_audit": {
+    "observed_window": "2026-11-18T23:35:09Z through 2026-11-18T23:47:55Z",
+    "outgoing_changes_observed": [
+      {"at": "2026-11-18T23:38:17Z", "zone": 0, "changes": {"zone": 0, "mode": 0}},
+      {"at": "2026-11-18T23:38:33Z", "zone": 0, "changes": {"zone": 0, "mode": 10}}
+    ],
+    "fan_setting_commands_observed": 0,
+    "latest_zone1_status": [67, 74, 69, 72, 72, 45, 1, 3, 128, 0, 10, 0, 71, 48, 0, 0],
+    "interpretation": "In Heat/Cool mode 10, autoFan at index 9 is 0 (Off). fanOnly at index 6 is 1 (stored Low setting). The original integration for this MAC is disabled and no Home Assistant automation was found setting the EasyTouch fan. The active fork does not send fan changes during status polling. Debug logging did not cover earlier commands or prove how firmware uses the stored fanOnly setting outside Fan Only mode.",
+    "reporting_fix": "Preserve fan-setting zero instead of converting it to the Auto default; Home Assistant reported fan mode Off after restart at 2026-11-18T23:46:25Z."
   }
 }
