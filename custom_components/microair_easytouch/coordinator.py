@@ -10,13 +10,14 @@ import asyncio
 import json
 import logging
 import time
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from typing import Any
 
 from homeassistant.components.climate import HVACAction, HVACMode
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import update_coordinator
 
+from .ble_logbook import format_ble_poll
 from .const import (
     BLE_FAN_MODE_DEVICE_TO_HA,
     BLE_JSON_CMD_UUID,
@@ -555,12 +556,7 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
         ), None)
         event = {
             "name": f"{self.name} BLE poll",
-            "message": json.dumps({
-                "outcome": outcome,
-                "mac_address": self._mac,
-                "raw": self._last_ble_trace,
-                "parsed_zones": {str(zone): asdict(value) for zone, value in result.items()},
-            }, default=str, separators=(",", ":")),
+            "message": format_ble_poll(outcome, self._mac, self._last_ble_trace, result),
             "domain": "climate" if entity_id else DOMAIN,
         }
         if entity_id:
