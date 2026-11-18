@@ -1,0 +1,20 @@
+{
+  "captured_at": "2026-11-18T22:48:12Z",
+  "firmware": "1.0.7.0",
+  "source": "Live BB01 and FF01 BLE poll after Home Assistant restart",
+  "observation": "User confirmed physical Zone 1 fan running during this poll; Zone 3 physical fan state unknown",
+  "global_power": "On",
+  "bb01": {
+    "zone1": {"ambient": 73, "mode": "Cool/Heat Pump", "state": "Standby", "cool_setpoint": 74, "heat_setpoint": 67},
+    "zone3": {"ambient": 74, "mode": "Cool/Heat Pump", "state": "Standby", "cool_setpoint": 74, "heat_setpoint": 68}
+  },
+  "ff01": {
+    "z_sts": {
+      "0": [67, 74, 69, 72, 72, 45, 1, 3, 128, 128, 10, 0, 73, 50, 0, 0],
+      "2": [68, 74, 71, 72, 72, 45, 0, 66, 128, 128, 10, 0, 74, 52, 0, 0]
+    },
+    "prm": [0, 13, 38, 87],
+    "hA": 0
+  },
+  "finding": "Operating code 0 and BB01 Standby do not describe the physically running Zone 1 fan. No BLE field is yet confirmed as a fan-running indicator. Array index 6 differs between zones but is also used as the fan-only setting, so it must not be treated as proof of fan operation."
+}
