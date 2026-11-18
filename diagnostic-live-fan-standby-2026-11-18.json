@@ -16,5 +16,13 @@
     "prm": [0, 13, 38, 87],
     "hA": 0
   },
-  "finding": "Operating code 0 and BB01 Standby do not describe the physically running Zone 1 fan. No BLE field is yet confirmed as a fan-running indicator. Array index 6 differs between zones but is also used as the fan-only setting, so it must not be treated as proof of fan operation."
+  "finding": "Operating code 0 and BB01 Standby do not describe the physically running Zone 1 fan. No BLE field is yet confirmed as a fan-running indicator. Array index 6 differs between zones but is also used as the fan-only setting, so it must not be treated as proof of fan operation.",
+  "followup": {
+    "observed_at": "2026-11-18T23:13:25Z",
+    "user_observation": "Zone 1 living room fan was still physically running after another Home Assistant restart.",
+    "home_assistant_state": "Living Room climate showed Idle; reported operating state sensor showed Standby with current mode number 0.",
+    "last_recorded_state_at": "2026-11-18T23:01:08Z",
+    "connection_context": "BLE connection attempts timed out from 22:58 through 22:59 UTC before the 23:01 restart; a fresh post-restart raw BLE status was not captured for this follow-up.",
+    "logbook_event_at": "2026-11-18T23:13:25Z"
+  }
 }
