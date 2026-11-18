@@ -18,6 +18,13 @@ def load_const():
 
 
 class ProtocolFixtureTests(unittest.TestCase):
+    def test_model_350_excludes_undocumented_dry_mode(self):
+        const = load_const()
+        self.assertEqual(const.ble_model_from_serial("350006233"), "350")
+        self.assertIsNone(const.ble_model_from_serial("353123456"))
+        self.assertNotIn("dry", const.ble_supported_hvac_modes("350"))
+        self.assertIn("dry", const.ble_supported_hvac_modes(None))
+
     def test_mode_numbers(self):
         const = load_const()
         self.assertEqual(const.BLE_MODE_NUM_TO_HA[5], "heat")

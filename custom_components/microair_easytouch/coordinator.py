@@ -26,6 +26,7 @@ from .const import (
     BLE_READ_TIMEOUT,
     BLE_STATUS_ONLY_UUID,
     BLE_UPDATE_INTERVAL,
+    ble_model_from_serial,
     DEFAULT_ZONE_COUNT,
     DOMAIN,
     SETPOINT_DEBOUNCE_SECONDS,
@@ -400,6 +401,7 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
         self._connect_lock = asyncio.Lock()  # serialise (re)connection attempts
         self._ble_op_lock = asyncio.Lock()   # serialise reads/writes on the connection
         self._authenticated = False
+        self.model_number: str | None = None
 
     # ── Disconnect callback (called by bleak from BLE thread) ────────────────
 
@@ -527,6 +529,8 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
         """
         # ── Try BB01 (statusOnly) — direct read, no command needed ───────────
         bb01_status = await self._read_status_only(client)
+        if bb01_status is not None:
+            self.model_number = ble_model_from_serial(bb01_status.get("SN"))
         if bb01_status is not None and "Z_sts" in bb01_status:
             _LOGGER.debug("BB01 status: %s", bb01_status)
             return self._parse_all_zones(bb01_status)
@@ -562,6 +566,7 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
 
         if raw_status is None:
             return {}
+        self.model_number = ble_model_from_serial(raw_status.get("SN")) or self.model_number
 
         # FF01 does not include the global PWR field on this firmware, while
         # BB01 does. Preserve BB01's explicit value alongside FF01's arrays.

@@ -97,6 +97,10 @@ For the tested black Micro-Air **350-series** thermostat paired with a Dometic
 CCC2 **3314082**, the physical zones were Zone 1 (living room) and Zone 3
 (bedroom); there was no physical Zone 2.
 
+The BLE status serial number identifies this thermostat as a 350. Its climate
+entities omit Dry mode, which is not listed in Micro-Air's 350 manual. Unknown
+models retain the general mode list until their capabilities are confirmed.
+
 ---
 
 ## Connection Notes

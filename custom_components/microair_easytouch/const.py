@@ -89,6 +89,20 @@ BLE_MODE_NUM_TO_HA = {
     11: "auto",
 }
 
+
+def ble_model_from_serial(serial: object) -> str | None:
+    """Recognize model prefixes confirmed by the thermostat's serial number."""
+    value = str(serial or "")
+    return "350" if value.startswith("350") else None
+
+
+def ble_supported_hvac_modes(model: str | None) -> list[str]:
+    """Return only modes documented for a recognized BLE model."""
+    modes = ["off", "fan_only", "cool", "heat", "heat_cool", "auto", "dry"]
+    if model == "350":
+        modes.remove("dry")
+    return modes
+
 # Device-specific equipment source for diagnostics and future command
 # selection.  HA's generic HVACMode cannot distinguish these three modes.
 BLE_EQUIPMENT_MODE_NUM_TO_NAME = {

@@ -25,6 +25,7 @@ from .const import (
     CONN_TYPE_BLE,
     CONN_TYPE_WIFI,
     DOMAIN,
+    ble_supported_hvac_modes,
 )
 from .coordinator import MicroAirBLECoordinator, MicroAirData, MicroAirWiFiCoordinator
 
@@ -72,16 +73,6 @@ class MicroAirClimate(CoordinatorEntity, ClimateEntity):
     _attr_min_temp = TEMP_MIN
     _attr_max_temp = TEMP_MAX
 
-    _attr_hvac_modes = [
-        HVACMode.OFF,
-        HVACMode.COOL,
-        HVACMode.HEAT,
-        HVACMode.HEAT_COOL,
-        HVACMode.AUTO,
-        HVACMode.DRY,
-        HVACMode.FAN_ONLY,
-    ]
-
     def __init__(
         self,
         coordinator: MicroAirWiFiCoordinator | MicroAirBLECoordinator,
@@ -113,6 +104,15 @@ class MicroAirClimate(CoordinatorEntity, ClimateEntity):
         return self.coordinator.data.get(self._zone)
 
     # ── Supported features ───────────────────────────────────────────────────
+
+    @property
+    def hvac_modes(self) -> list[HVACMode]:
+        model = (
+            self.coordinator.model_number
+            if isinstance(self.coordinator, MicroAirBLECoordinator)
+            else None
+        )
+        return [HVACMode(mode) for mode in ble_supported_hvac_modes(model)]
 
     @property
     def supported_features(self) -> ClimateEntityFeature:
@@ -233,6 +233,8 @@ class MicroAirClimate(CoordinatorEntity, ClimateEntity):
     # ── Commands ─────────────────────────────────────────────────────────────
 
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
+        if hvac_mode not in self.hvac_modes:
+            raise ValueError(f"{hvac_mode} is not supported by this thermostat")
         await self.coordinator.async_set_hvac_mode(hvac_mode, zone=self._zone)
 
     async def async_turn_on(self) -> None:
