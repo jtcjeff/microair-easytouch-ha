@@ -10,7 +10,7 @@ import asyncio
 import json
 import logging
 import time
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from homeassistant.components.climate import HVACAction, HVACMode
@@ -402,6 +402,7 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
         self._ble_op_lock = asyncio.Lock()   # serialise reads/writes on the connection
         self._authenticated = False
         self.model_number: str | None = None
+        self._last_ble_trace: dict[str, Any] = {}
 
     # ── Disconnect callback (called by bleak from BLE thread) ────────────────
 
@@ -498,6 +499,26 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
 
     async def _async_update_data(self) -> ZoneData:
         """Poll the device using the persistent BLE connection."""
+        self._last_ble_trace = {
+            "bb01_raw": None, "bb01_hex": None,
+            "ff01_raw": None, "ff01_hex": None,
+        }
+        result: ZoneData = {}
+        outcome = "ok"
+        try:
+            return await self._update_ble_data(result)
+        except Exception as exc:
+            outcome = f"error: {exc}"
+            raise
+        finally:
+            try:
+                self._log_ble_poll(outcome, self._last_poll_zones)
+            except Exception:
+                _LOGGER.exception("Could not record BLE poll in Logbook")
+
+    async def _update_ble_data(self, result: ZoneData) -> ZoneData:
+        """Perform one BLE update and retain its parsed data for the logbook."""
+        self._last_poll_zones = result
         client = await self._ensure_connected()
         if client is None:
             raise update_coordinator.UpdateFailed(
@@ -510,6 +531,7 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
                 self._authenticated = True
 
             result = await self._poll_device(client)
+            self._last_poll_zones = result
 
         if not result:
             # Got a connection but no data — treat as stale and force reconnect
@@ -518,6 +540,32 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
                 f"BLE poll missed for {self._mac} — will retry in {BLE_UPDATE_INTERVAL.seconds}s"
             )
         return result
+
+    def _log_ble_poll(self, outcome: str, result: ZoneData) -> None:
+        """Publish raw and parsed data for each poll as a Logbook entry."""
+        from homeassistant.helpers import entity_registry
+
+        registry = entity_registry.async_get(self.hass)
+        zones = sorted(result or self.data or {0: None})
+        entity_id = next((
+            found for zone in zones
+            if (found := registry.async_get_entity_id(
+                "climate", DOMAIN, f"{DOMAIN}_{self._mac}_zone{zone}_climate"
+            ))
+        ), None)
+        event = {
+            "name": f"{self.name} BLE poll",
+            "message": json.dumps({
+                "outcome": outcome,
+                "mac_address": self._mac,
+                "raw": self._last_ble_trace,
+                "parsed_zones": {str(zone): asdict(value) for zone, value in result.items()},
+            }, default=str, separators=(",", ":")),
+            "domain": "climate" if entity_id else DOMAIN,
+        }
+        if entity_id:
+            event["entity_id"] = entity_id
+        self.hass.bus.async_fire("logbook_entry", event)
 
     # ── BLE communication ────────────────────────────────────────────────────
 
@@ -589,7 +637,9 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
             )
             if not raw:
                 return None
+            self._last_ble_trace["bb01_hex"] = bytes(raw).hex()
             text = bytes(raw).decode("utf-8", errors="replace").strip()
+            self._last_ble_trace["bb01_raw"] = text
             _LOGGER.debug("BB01 raw: %r", text)
             parsed = json.loads(text)
             if "Z_sts" not in parsed:
@@ -694,7 +744,9 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
         if not chunks:
             return None
 
+        self._last_ble_trace["ff01_hex"] = b"".join(chunks).hex()
         text = b"".join(chunks).decode("utf-8", errors="replace").strip()
+        self._last_ble_trace["ff01_raw"] = text
         _LOGGER.debug("← %r", text)
         try:
             return json.loads(text)
