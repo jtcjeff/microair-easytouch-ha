@@ -180,5 +180,43 @@
       ]
     },
     "comparison": "Index 6 (stored fanOnly setting) is 1 for running Zone 1 and 0 for stopped Zone 3; both BB01 states and FF01 current mode numbers report Standby/0. This cross-zone association is not proof that index 6 is a live fan status bit. A same-zone on/off transition is needed."
+  },
+  "zone1_off_to_auto_observation": {
+    "observed_between_utc": [
+      "2026-11-18T23:55:27Z",
+      "2026-11-18T23:55:57Z"
+    ],
+    "user_report": "Zone 1 fan setting was Off, changed to Auto, and physical fan continued running.",
+    "ble_change": {
+      "zone": 0,
+      "field": "Z_sts[\"0\"][9] / autoFan",
+      "before": 0,
+      "after": 128
+    },
+    "unchanged": {
+      "zone1_fan_only_setting": 1,
+      "zone1_current_operating_code": 0,
+      "zone1_bb01_state": "Standby",
+      "zone3_z_sts": [
+        68,
+        74,
+        71,
+        72,
+        72,
+        45,
+        0,
+        66,
+        128,
+        128,
+        10,
+        0,
+        74,
+        51,
+        0,
+        0
+      ]
+    },
+    "home_assistant_command_audit": "No logbook_entry BLE command between 23:54 and 23:56 UTC.",
+    "conclusion": "autoFan is a setting, not a live physical fan-running indicator; physical fan continued during Off-to-Auto setting change. This does not identify why the fan runs or confirm a live status field."
   }
 }
