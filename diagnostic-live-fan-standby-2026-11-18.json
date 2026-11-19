@@ -338,5 +338,16 @@
     },
     "home_assistant_command_audit": "No outgoing BLE Change command logged in this interval.",
     "conclusion": "Zone 1 fan reproducibly follows local zone Off versus Heat/Cool selection even with Auto fan and no reported active heat/cool cycle. Physical fan status remains absent from decoded BLE status. This alone does not distinguish CCC2 board logic from an effect of Home Assistant status polling."
+  },
+  "integration_disabled_isolation_test": {
+    "observed_window_utc": "Approximately 2026-11-19T00:23Z to 00:25Z",
+    "home_assistant_config_entry": "microair_easytouch_fork entry 01M5STNARKMH2S55BX0NFP9XSF was disabled by user via HA UI during test; original integration for same MAC remained disabled.",
+    "ble_poll_audit": "Last poll before isolation test at 2026-11-19T00:22:44Z; polling ceased while entry disabled.",
+    "user_steps_and_results": [
+      "With HA integration disabled, user set Zone 1 Off at wall display and physical fan stopped.",
+      "With HA integration still disabled, user set Zone 1 Heat Pump/Cool with fan Auto at wall display and physical fan started."
+    ],
+    "conclusion": "The repeatable Zone 1 fan start after selecting Heat Pump/Cool occurs without this Home Assistant integration loaded, polling, or sending commands. This rules out the integration as the immediate cause of this observed restart. It does not by itself diagnose why the EasyTouch/CCC2 system runs the fan in a no-cycle state.",
+    "restoration": "HA integration re-enabled via UI at approximately 2026-11-19T00:25Z; initial setup reported BLE unavailable and scheduled retry in 30 seconds."
   }
 }
