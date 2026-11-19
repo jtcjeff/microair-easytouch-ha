@@ -286,6 +286,34 @@
       "other_info_screen_modes": "Inactive",
       "interpretation": "Micro-Air 350 manual says white ambient digits mean no active heating/cooling cycle. Furnace Monitor only retries a failed furnace by turning its call off for 30 seconds and back on; it does not describe continuous electric AC fan operation. Fan source remains unproven."
     },
-    "manual_reference": "https://www.micro-air.com/support-documents/EasyTouchRV/EasyTouchRV_350_Manual_2.0.pdf"
+    "manual_reference": "https://www.micro-air.com/support-documents/EasyTouchRV/EasyTouchRV_350_Manual_2.0.pdf",
+    "reset_type": "Restart, not Reset All; confirmed by user."
+  },
+  "zone1_wall_off_observation": {
+    "observed_between_utc": [
+      "2026-11-19T00:19:44Z",
+      "2026-11-19T00:20:13Z"
+    ],
+    "user_report": "Zone 1 fan was physically running; user set Zone 1 Off at EasyTouch wall display and fan stopped.",
+    "ble_change": {
+      "zone1_mode_number": {
+        "before": 10,
+        "after": 0
+      }
+    },
+    "unchanged": {
+      "zone1_bb01_operating_state": "Standby",
+      "zone1_current_operating_code": 0,
+      "zone1_fan_only_setting": 1,
+      "zone1_auto_fan_setting": 128,
+      "zone3_mode_number": 10,
+      "global_power": "On"
+    },
+    "home_assistant_command_audit": "No outgoing BLE Change command logged in this interval.",
+    "conclusions": [
+      "The physical Zone 1 fan responds to the zone Off control; a permanently stuck fan output is unlikely from this observation.",
+      "Z_sts[0][6]=1 persists when the physical fan is stopped, proving this field is a saved Fan Only setting rather than live fan-running status.",
+      "Changing Zone 1 at the wall display did not change Zone 3 mode. The physical fan status still has no confirmed BLE indicator."
+    ]
   }
 }
