@@ -219,5 +219,13 @@
     "home_assistant_command_audit": "No logbook_entry BLE command between 23:54 and 23:56 UTC.",
     "conclusion": "autoFan is a setting, not a live physical fan-running indicator; physical fan continued during Off-to-Auto setting change. This does not identify why the fan runs or confirm a live status field.",
     "control_source": "EasyTouch app, confirmed by user."
+  },
+  "hardware_context": {
+    "control_board_model": "50-070702-G",
+    "control_board_family": "Dometic RV CCC2",
+    "source": "User identified the AC control board on 2026-11-19.",
+    "micro_air_manual": "https://www.micro-air.com/support-documents/EasyTouchRV/EasyTouchRV_350_Manual_2.0.pdf",
+    "micro_air_manual_finding": "EasyTouch RV 350 sends mode, setpoint and electric fan speed to the OEM zone control board; that board performs actual appliance switching. Manual labels Full Auto as fan cycling with a heat/cool cycle, Manual as always running, and Off as no electric overhead fan in supported modes.",
+    "diagnostic_interpretation": "At 2026-11-19T00:11:31Z BLE still reported Zone 1 Standby and fan setting Auto. If the physical fan is still running, the board/circuit or a separate control may be involved; the BLE data alone cannot distinguish these."
   }
 }
