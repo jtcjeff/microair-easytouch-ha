@@ -315,5 +315,28 @@
       "Z_sts[0][6]=1 persists when the physical fan is stopped, proving this field is a saved Fan Only setting rather than live fan-running status.",
       "Changing Zone 1 at the wall display did not change Zone 3 mode. The physical fan status still has no confirmed BLE indicator."
     ]
+  },
+  "zone1_wall_on_observation": {
+    "observed_between_utc": [
+      "2026-11-19T00:21:13Z",
+      "2026-11-19T00:21:44Z"
+    ],
+    "user_report": "At EasyTouch wall display, user turned Zone 1 back to Heat Pump/Cool with fan Auto; physical fan immediately started.",
+    "ble_change": {
+      "zone1_mode_number": {
+        "before": 0,
+        "after": 10
+      }
+    },
+    "unchanged": {
+      "zone1_bb01_operating_state": "Standby",
+      "zone1_current_operating_code": 0,
+      "zone1_fan_only_setting": 1,
+      "zone1_auto_fan_setting": 128,
+      "zone3_mode_number": 10,
+      "global_power": "On"
+    },
+    "home_assistant_command_audit": "No outgoing BLE Change command logged in this interval.",
+    "conclusion": "Zone 1 fan reproducibly follows local zone Off versus Heat/Cool selection even with Auto fan and no reported active heat/cool cycle. Physical fan status remains absent from decoded BLE status. This alone does not distinguish CCC2 board logic from an effect of Home Assistant status polling."
   }
 }
