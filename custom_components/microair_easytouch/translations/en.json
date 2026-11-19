@@ -62,6 +62,9 @@
           },
           "preset_mode": {
             "state": {
+              "off": "Off",
+              "fan_only": "Fan Only",
+              "cool": "Cool",
               "gas": "Gas",
               "heat_pump": "Heat Pump",
               "auto_gas": "Auto Gas",
