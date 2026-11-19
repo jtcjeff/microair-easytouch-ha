@@ -348,6 +348,14 @@
       "With HA integration still disabled, user set Zone 1 Heat Pump/Cool with fan Auto at wall display and physical fan started."
     ],
     "conclusion": "The repeatable Zone 1 fan start after selecting Heat Pump/Cool occurs without this Home Assistant integration loaded, polling, or sending commands. This rules out the integration as the immediate cause of this observed restart. It does not by itself diagnose why the EasyTouch/CCC2 system runs the fan in a no-cycle state.",
-    "restoration": "HA integration re-enabled via UI at approximately 2026-11-19T00:25Z; initial setup reported BLE unavailable and scheduled retry in 30 seconds."
+    "restoration": "HA integration re-enabled via UI at approximately 2026-11-19T00:25Z; initial BLE discovery failed, then a manual integration reload succeeded and valid BB01/FF01 polling resumed at 2026-11-19T00:28:22Z.",
+    "post_recovery_status": {
+      "at": "2026-11-19T00:28:22Z",
+      "zone1_mode": "Heat/Cool",
+      "zone1_fan_setting": "Auto",
+      "zone1_operating_state": "Standby",
+      "zone3_mode": "Heat/Cool",
+      "zone3_operating_state": "Standby"
+    }
   }
 }
