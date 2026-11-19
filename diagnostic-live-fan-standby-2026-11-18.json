@@ -278,6 +278,14 @@
       ]
     },
     "ha_ble_command_audit": "No outgoing BLE command logged in the 00:13-00:14 UTC interval.",
-    "interpretation": "The physical fan stop/start was not reflected in the sampled BB01/FF01 state. A wall display reset can affect the fan, but the available evidence does not isolate display, control board, or another circuit as the cause."
+    "interpretation": "The physical fan stop/start was not reflected in the sampled BB01/FF01 state. A wall display reset can affect the fan, but the available evidence does not isolate display, control board, or another circuit as the cause.",
+    "user_followup": {
+      "zone1_temperature_color_before_reset": "white",
+      "zone1_temperature_color_after_reset": "white",
+      "info_screen_furnace_monitor": "On",
+      "other_info_screen_modes": "Inactive",
+      "interpretation": "Micro-Air 350 manual says white ambient digits mean no active heating/cooling cycle. Furnace Monitor only retries a failed furnace by turning its call off for 30 seconds and back on; it does not describe continuous electric AC fan operation. Fan source remains unproven."
+    },
+    "manual_reference": "https://www.micro-air.com/support-documents/EasyTouchRV/EasyTouchRV_350_Manual_2.0.pdf"
   }
 }
