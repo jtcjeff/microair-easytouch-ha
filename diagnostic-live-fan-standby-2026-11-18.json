@@ -339,6 +339,23 @@
     "home_assistant_command_audit": "No outgoing BLE Change command logged in this interval.",
     "conclusion": "Zone 1 fan reproducibly follows local zone Off versus Heat/Cool selection even with Auto fan and no reported active heat/cool cycle. Physical fan status remains absent from decoded BLE status. This alone does not distinguish CCC2 board logic from an effect of Home Assistant status polling."
   },
+  "zone1_fan_only_off_observation": {
+    "observed_between_utc": [
+      "2026-11-19T00:34:28Z",
+      "2026-11-19T00:35:31Z"
+    ],
+    "user_report": "After switching Zone 1 to Fan Only, setting its fan to Off physically stopped the fan.",
+    "home_assistant_command_at_utc": "2026-11-19T00:34:31Z",
+    "home_assistant_command": "Zone 1 Change: zone=0; fanOnly=0; write accepted",
+    "zone1_ff01_before": [67, 74, 69, 72, 72, 45, 1, 3, 128, 3, 1, 0, 71, 43, 0, 0],
+    "zone1_ff01_after": [67, 74, 69, 72, 72, 45, 0, 3, 128, 3, 1, 0, 71, 43, 0, 0],
+    "zone3_mode_number": 10,
+    "interpretation": "The physical fan stopped after the Zone 1 Fan Only speed setting changed from 1 to 0. Equipment mode remained Fan Only (1). This confirms the Fan Only speed control affects the physical fan in this condition, but index 6 remains a saved setting rather than a proven live fan-running indicator.",
+    "post_restart_equipment_mode_verified_at_utc": "2026-11-19T00:35:31Z",
+    "post_restart_zone1_equipment_mode": "Fan Only",
+    "post_restart_zone3_equipment_mode": "Auto Heat Pump",
+    "additional_command_audit": "Home Assistant sent Zone 1 autoFan=3, autoFan=2, then autoFan=3 at 00:30:08, 00:30:16, and 00:30:25 UTC while Zone 1 was in Heat/Cool mode. autoFan=3 is a manual high setting and can make the fan run; the source of those HA UI/service commands was not established by this BLE logbook audit."
+  },
   "integration_disabled_isolation_test": {
     "observed_window_utc": "Approximately 2026-11-19T00:23Z to 00:25Z",
     "home_assistant_config_entry": "microair_easytouch_fork entry 01M5STNARKMH2S55BX0NFP9XSF was disabled by user via HA UI during test; original integration for same MAC remained disabled.",
