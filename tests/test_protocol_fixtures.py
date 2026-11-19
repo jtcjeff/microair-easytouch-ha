@@ -31,6 +31,8 @@ class ProtocolFixtureTests(unittest.TestCase):
         self.assertEqual(const.BLE_MODE_NUM_TO_HA[10], "heat_cool")
         self.assertEqual(const.BLE_MODE_NUM_TO_HA[11], "auto")
         self.assertEqual(const.BLE_EQUIPMENT_MODE_NUM_TO_NAME[11], "auto_gas")
+        self.assertEqual(const.BLE_EQUIPMENT_MODE_NUM_TO_NAME[1], "fan_only")
+        self.assertEqual(const.BLE_EQUIPMENT_MODE_NAME_TO_DEVICE["fan_only"], 1)
 
     def test_fan_matrix(self):
         const = load_const()
@@ -53,6 +55,9 @@ class ProtocolFixtureTests(unittest.TestCase):
         self.assertEqual(
             const.BLE_EQUIPMENT_MODE_LABELS,
             {
+                "off": "Off",
+                "fan_only": "Fan Only",
+                "cool": "Cool",
                 "gas": "Gas",
                 "heat_pump": "Heat Pump",
                 "auto_gas": "Auto Gas",

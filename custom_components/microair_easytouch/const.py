@@ -106,18 +106,27 @@ def ble_supported_hvac_modes(model: str | None) -> list[str]:
 # Device-specific equipment source for diagnostics and future command
 # selection.  HA's generic HVACMode cannot distinguish these three modes.
 BLE_EQUIPMENT_MODE_NUM_TO_NAME = {
+    0: "off",
+    1: "fan_only",
+    2: "cool",
     4: "gas",
     5: "heat_pump",
     10: "auto_heat_pump",
     11: "auto_gas",
 }
 BLE_EQUIPMENT_MODE_NAME_TO_DEVICE = {
+    "off": 0,
+    "fan_only": 1,
+    "cool": 2,
     "gas": 4,
     "heat_pump": 5,
     "auto_heat_pump": 10,
     "auto_gas": 11,
 }
 BLE_EQUIPMENT_MODE_LABELS = {
+    "off": "Off",
+    "fan_only": "Fan Only",
+    "cool": "Cool",
     "gas": "Gas",
     "heat_pump": "Heat Pump",
     "auto_gas": "Auto Gas",
