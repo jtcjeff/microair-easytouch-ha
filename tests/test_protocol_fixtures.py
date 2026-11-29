@@ -34,6 +34,20 @@ class ProtocolFixtureTests(unittest.TestCase):
         self.assertEqual(const.BLE_EQUIPMENT_MODE_NUM_TO_NAME[1], "fan_only")
         self.assertEqual(const.BLE_EQUIPMENT_MODE_NAME_TO_DEVICE["fan_only"], 1)
 
+    def test_current_mode_codes_against_simultaneous_bb01_states(self):
+        const = load_const()
+        with (ROOT / "diagnostic-current-mode-codes.json").open() as stream:
+            samples = json.load(stream)["samples"]
+
+        for sample in samples:
+            with self.subTest(code=sample["ff01_z_sts"][15], zone=sample["zone"]):
+                self.assertEqual(len(sample["ff01_z_sts"]), 16)
+                mode = const.BLE_CURRENT_MODE_MAP[sample["ff01_z_sts"][15]]
+                reported_state = (
+                    "Standby" if mode == "off" else mode.replace("_", " ").title()
+                )
+                self.assertEqual(reported_state, sample["bb01_state"])
+
     def test_fan_matrix(self):
         const = load_const()
         self.assertEqual(
@@ -69,6 +83,7 @@ class ProtocolFixtureTests(unittest.TestCase):
         for name in (
             "diagnostic-auto-hp-zone-1-3.json",
             "diagnostic-cool-cycled-medium-fan-only-low.json",
+            "diagnostic-current-mode-codes.json",
             "diagnostic-device-profile.json",
             "diagnostic-equipment-modes.json",
             "diagnostic-fan-codes-and-gas.json",

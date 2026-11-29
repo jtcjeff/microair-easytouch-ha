@@ -1,0 +1,36 @@
+{
+  "source": "EasyTouch 350006233 BLE poll Activity, FF01 Z_sts and simultaneous BB01 zone state",
+  "firmware": "1.0.7.0",
+  "samples": [
+    {
+      "time_utc": "2026-11-29T17:17:47Z",
+      "zone": 1,
+      "ff01_z_sts": [72, 81, 69, 72, 72, 45, 0, 3, 128, 128, 10, 0, 73, 52, 0, 32],
+      "bb01_state": "Standby"
+    },
+    {
+      "time_utc": "2026-11-29T04:21:11Z",
+      "zone": 1,
+      "ff01_z_sts": [67, 78, 69, 72, 72, 45, 0, 3, 128, 128, 10, 0, 68, 39, 0, 33],
+      "bb01_state": "Operating"
+    },
+    {
+      "time_utc": "2026-11-21T19:57:09Z",
+      "zone": 3,
+      "ff01_z_sts": [68, 72, 73, 72, 72, 45, 1, 128, 128, 128, 10, 0, 72, 68, 0, 64],
+      "bb01_state": "Cycle Delay"
+    },
+    {
+      "time_utc": "2026-11-23T20:51:20Z",
+      "zone": 3,
+      "ff01_z_sts": [64, 69, 73, 72, 72, 45, 1, 128, 128, 128, 10, 0, 69, 57, 0, 65],
+      "bb01_state": "Cycle Delay"
+    },
+    {
+      "time_utc": "2026-11-29T01:04:53Z",
+      "zone": 1,
+      "ff01_z_sts": [70, 78, 69, 72, 72, 45, 0, 3, 128, 128, 10, 0, 69, 44, 0, 96],
+      "bb01_state": "Cycle Delay"
+    }
+  ]
+}

@@ -66,10 +66,16 @@ BLE_CURRENT_MODE_MAP = {
     3:  "cool_on",   # compressor starting
     4:  "heat",
     5:  "heat_on",   # heat starting
-    # EasyTouch 350-series firmware 1.0.7.0 current-mode values.
+    # EasyTouch 350-series firmware 1.0.7.0 current-mode values, confirmed
+    # against the simultaneous BB01 zone state on device 350006233.
+    32: "off",          # BB01: Standby
+    33: "operating",    # BB01: Operating (equipment action unspecified)
     35: "cool",
     36: "heat",
     37: "heat",
+    64: "cycle_delay",
+    65: "cycle_delay",
+    96: "cycle_delay",
     97: "cycle_delay",
     11: "auto",
 }
