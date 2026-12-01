@@ -18,15 +18,20 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import (
-    BLE_EQUIPMENT_MODE_LABELS,
     CONF_CONNECTION_TYPE,
     CONF_IP_ADDRESS,
     CONF_MAC_ADDRESS,
+    BLE_AUTO_MODE_NUMS,
     CONN_TYPE_BLE,
     CONN_TYPE_WIFI,
     DOMAIN,
     ble_supported_hvac_modes,
+    HEAT_SOURCE_BY_MODE,
+    HEAT_SOURCE_LABELS,
+    MODE_BY_HEAT_SOURCE,
 )
+
+LABEL_TO_HEAT_SOURCE = {label: key for key, label in HEAT_SOURCE_LABELS.items()}
 from .coordinator import MicroAirBLECoordinator, MicroAirData, MicroAirWiFiCoordinator
 
 _LOGGER = logging.getLogger(__name__)
@@ -72,6 +77,10 @@ class MicroAirClimate(CoordinatorEntity, ClimateEntity):
     _attr_target_temperature_step = TEMP_STEP
     _attr_min_temp = TEMP_MIN
     _attr_max_temp = TEMP_MAX
+    _attr_hvac_modes = [
+        HVACMode.OFF, HVACMode.COOL, HVACMode.HEAT,
+        HVACMode.AUTO, HVACMode.DRY, HVACMode.FAN_ONLY,
+    ]
 
     def __init__(
         self,
@@ -84,6 +93,27 @@ class MicroAirClimate(CoordinatorEntity, ClimateEntity):
         super().__init__(coordinator)
         self._zone = zone
         self._conn_type = conn_type
+
+        if conn_type == CONN_TYPE_WIFI:
+            # WiFi has no fan-only command, and its Auto mode uses a single
+            # setpoint (the thermostat reports and accepts just one value).
+            self._attr_hvac_modes = [
+                m for m in self._attr_hvac_modes if m != HVACMode.FAN_ONLY
+            ]
+            self._attr_supported_features = (
+                ClimateEntityFeature.TARGET_TEMPERATURE
+                | ClimateEntityFeature.FAN_MODE
+                | ClimateEntityFeature.TURN_ON
+                | ClimateEntityFeature.TURN_OFF
+            )
+        else:
+            self._attr_supported_features = (
+                ClimateEntityFeature.TARGET_TEMPERATURE
+                | ClimateEntityFeature.TARGET_TEMPERATURE_RANGE
+                | ClimateEntityFeature.FAN_MODE
+                | ClimateEntityFeature.TURN_ON
+                | ClimateEntityFeature.TURN_OFF
+            )
 
         # Zone 0 → "Zone 1", zone 1 → "Zone 2", etc.
         self._attr_name = f"Zone {zone + 1}"
@@ -103,29 +133,87 @@ class MicroAirClimate(CoordinatorEntity, ClimateEntity):
             return None
         return self.coordinator.data.get(self._zone)
 
-    # ── Supported features ───────────────────────────────────────────────────
+    def _ble_zone_config(self):
+        if self._conn_type != CONN_TYPE_BLE:
+            return None
+        return self.coordinator.zone_config(self._zone)
 
     @property
     def hvac_modes(self) -> list[HVACMode]:
-        model = (
-            self.coordinator.model_number
-            if isinstance(self.coordinator, MicroAirBLECoordinator)
-            else None
-        )
-        return [HVACMode(mode) for mode in ble_supported_hvac_modes(model)]
+        """Offer documented model modes that this zone's equipment supports."""
+        if self._conn_type == CONN_TYPE_WIFI:
+            return self._attr_hvac_modes
+        model = self.coordinator.model_number
+        supported = {HVACMode(mode) for mode in ble_supported_hvac_modes(model)}
+        zc = self._ble_zone_config()
+        if zc is None:
+            return [HVACMode(mode) for mode in ble_supported_hvac_modes(model)]
+        modes = [HVACMode.OFF]
+        if 2 in zc.modes:
+            modes.append(HVACMode.COOL)
+        if zc.heat_modes:
+            modes.append(HVACMode.HEAT)
+        if any(m in zc.modes for m in BLE_AUTO_MODE_NUMS if m != 10 or model != "350"):
+            modes.append(HVACMode.AUTO)
+        if model == "350" and 10 in zc.modes:
+            modes.append(HVACMode.HEAT_COOL)
+        if 6 in zc.modes and HVACMode.DRY in supported:
+            modes.append(HVACMode.DRY)
+        if 1 in zc.modes:
+            modes.append(HVACMode.FAN_ONLY)
+        return modes
+
+    # ── Heat source as a preset (shows on the thermostat card) ───────────────
+
+    def _heat_source_labels(self) -> list[str]:
+        if self._conn_type != CONN_TYPE_BLE:
+            return []
+        return [
+            HEAT_SOURCE_LABELS[HEAT_SOURCE_BY_MODE[m]]
+            for m in self.coordinator.available_heat_modes(self._zone)
+            if m in HEAT_SOURCE_BY_MODE
+        ]
 
     @property
     def supported_features(self) -> ClimateEntityFeature:
-        features = (
-            ClimateEntityFeature.TARGET_TEMPERATURE
-            | ClimateEntityFeature.TARGET_TEMPERATURE_RANGE
-            | ClimateEntityFeature.FAN_MODE
-            | ClimateEntityFeature.TURN_ON
-            | ClimateEntityFeature.TURN_OFF
-        )
-        if isinstance(self.coordinator, MicroAirBLECoordinator):
+        features = self._attr_supported_features
+        if len(self._heat_source_labels()) > 1:
             features |= ClimateEntityFeature.PRESET_MODE
         return features
+
+    @property
+    def preset_modes(self) -> list[str] | None:
+        labels = self._heat_source_labels()
+        return labels if len(labels) > 1 else None
+
+    @property
+    def preset_mode(self) -> str | None:
+        if not self.preset_modes:
+            return None
+        mode = self.coordinator.heat_mode_for(self._zone)
+        if mode not in HEAT_SOURCE_BY_MODE:
+            return None
+        return HEAT_SOURCE_LABELS[HEAT_SOURCE_BY_MODE[mode]]
+
+    async def async_set_preset_mode(self, preset_mode: str) -> None:
+        source = LABEL_TO_HEAT_SOURCE.get(preset_mode)
+        if source is None or preset_mode not in (self.preset_modes or []):
+            raise ValueError(f"Unknown heat source: {preset_mode}")
+        await self.coordinator.async_set_heat_source(
+            self._zone, MODE_BY_HEAT_SOURCE[source]
+        )
+
+    @property
+    def min_temp(self) -> float:
+        zc = self._ble_zone_config()
+        limits = [v for v in ((zc.min_cool, zc.min_heat) if zc else ()) if v]
+        return float(min(limits)) if limits else TEMP_MIN
+
+    @property
+    def max_temp(self) -> float:
+        zc = self._ble_zone_config()
+        limits = [v for v in ((zc.max_cool, zc.max_heat) if zc else ()) if v]
+        return float(max(limits)) if limits else TEMP_MAX
 
     @property
     def available(self) -> bool:
@@ -153,21 +241,27 @@ class MicroAirClimate(CoordinatorEntity, ClimateEntity):
         zd = self._zone_data
         if zd is None:
             return None
-        if zd.hvac_mode in (HVACMode.AUTO, HVACMode.HEAT_COOL):
+        if self._uses_range(zd):
             return None
         return zd.setpoint
+
+    def _uses_range(self, zd: MicroAirData) -> bool:
+        """BLE Auto mode has separate heat/cool setpoints; WiFi Auto has one."""
+        return self._conn_type == CONN_TYPE_BLE and zd.hvac_mode in (
+            HVACMode.AUTO, HVACMode.HEAT_COOL
+        )
 
     @property
     def target_temperature_high(self) -> float | None:
         zd = self._zone_data
-        if zd is None or zd.hvac_mode not in (HVACMode.AUTO, HVACMode.HEAT_COOL):
+        if zd is None or not self._uses_range(zd):
             return None
         return zd.setpoint_high
 
     @property
     def target_temperature_low(self) -> float | None:
         zd = self._zone_data
-        if zd is None or zd.hvac_mode not in (HVACMode.AUTO, HVACMode.HEAT_COOL):
+        if zd is None or not self._uses_range(zd):
             return None
         return zd.setpoint_low
 
@@ -179,21 +273,11 @@ class MicroAirClimate(CoordinatorEntity, ClimateEntity):
     @property
     def fan_modes(self) -> list[str]:
         zd = self._zone_data
-        return zd.available_fan_modes if zd else ["off", "low", "high", "auto"]
-
-    @property
-    def preset_modes(self) -> list[str] | None:
-        """Expose EasyTouch equipment selection as a climate preset list."""
-        if not isinstance(self.coordinator, MicroAirBLECoordinator):
-            return None
-        return list(BLE_EQUIPMENT_MODE_LABELS)
-
-    @property
-    def preset_mode(self) -> str | None:
-        if not isinstance(self.coordinator, MicroAirBLECoordinator):
-            return None
-        zd = self._zone_data
-        return zd.equipment_mode if zd else None
+        if zd:
+            return zd.available_fan_modes
+        if self._conn_type == CONN_TYPE_WIFI:
+            return ["off", "low", "medium", "high", "auto"]
+        return ["off", "low", "high", "auto"]
 
     @property
     def icon(self) -> str:
@@ -228,6 +312,15 @@ class MicroAirClimate(CoordinatorEntity, ClimateEntity):
                 attrs["equipment_mode"] = zd.equipment_mode
             if zd.line_voltage is not None:
                 attrs["line_voltage"] = zd.line_voltage
+            if zd.mode_num is not None:
+                attrs["device_mode"] = zd.mode_num
+                if zd.mode_num in HEAT_SOURCE_BY_MODE:
+                    attrs["heat_source"] = HEAT_SOURCE_BY_MODE[zd.mode_num]
+        zc = self._ble_zone_config()
+        if zc is not None:
+            attrs["available_heat_sources"] = [
+                HEAT_SOURCE_BY_MODE[m] for m in zc.heat_modes
+            ]
         return attrs
 
     # ── Commands ─────────────────────────────────────────────────────────────
@@ -268,12 +361,4 @@ class MicroAirClimate(CoordinatorEntity, ClimateEntity):
         else:
             await self.coordinator.async_set_fan_mode(
                 fan_mode, zone=self._zone, hvac_mode=self.hvac_mode
-            )
-
-    async def async_set_preset_mode(self, preset_mode: str) -> None:
-        if not isinstance(self.coordinator, MicroAirBLECoordinator):
-            return
-        if preset_mode in BLE_EQUIPMENT_MODE_LABELS:
-            await self.coordinator.async_set_equipment_mode(
-                preset_mode, zone=self._zone
             )

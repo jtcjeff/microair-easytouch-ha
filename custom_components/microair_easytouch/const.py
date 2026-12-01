@@ -53,9 +53,7 @@ BLE_HVAC_HA_TO_DEVICE = {
     "heat":      4,
     "dry":       6,
     "auto":      11,
-    # EasyTouch mode 10 is reported as "Cool/Heat Pump" and carries
-    # independent auto heat/cool setpoints.
-    "heat_cool": 10,
+    "heat_cool": 11,
 }
 
 # current_mode_num (info[15]) — includes transitional states
@@ -66,6 +64,7 @@ BLE_CURRENT_MODE_MAP = {
     3:  "cool_on",   # compressor starting
     4:  "heat",
     5:  "heat_on",   # heat starting
+    7:  "heat",      # electric heat (seen in some firmware)
     # EasyTouch 350-series firmware 1.0.7.0 current-mode values, confirmed
     # against the simultaneous BB01 zone state on device 350006233.
     32: "off",          # BB01: Standby
@@ -81,19 +80,31 @@ BLE_CURRENT_MODE_MAP = {
 }
 
 # mode_num → HA HVACMode (set mode, not current action)
+# Mode 0 is "Zone Off" — it turns off just this zone. The separate `power`
+# key in a Change command is SYSTEM-WIDE and turns off every zone.
+# Heat modes (from the EasyTouch app's mode table + live bench captures):
+#   3 = both heat sources, 4 = furnace / gas / Aqua-Hot,
+#   5 = heat pump, 7 = electric heat (heat pump OR heat strip, per zone board)
+# Auto variants: 8 = auto, 9 = auto + heat strip, 10 = auto + heat pump,
+#   11 = auto + furnace
 BLE_MODE_NUM_TO_HA = {
     0:  "off",
     1:  "fan_only",
     2:  "cool",
+    3:  "heat",
     4:  "heat",
-    # EasyTouch "Heat Pump" (heat-pump-only) mode.  It uses the heat
-    # setpoint, but its fan selection is stored in the auto-fan field.
     5:  "heat",
     6:  "dry",
-    # Observed on an EasyTouch 350-series device as "Cool/Heat Pump".
-    10: "heat_cool",
+    7:  "heat",
+    8:  "auto",
+    9:  "auto",
+    10: "auto",
     11: "auto",
 }
+
+BLE_MODE_ZONE_OFF = 0
+BLE_HEAT_MODE_NUMS = (3, 4, 5, 7)
+BLE_AUTO_MODE_NUMS = (8, 9, 10, 11)
 
 
 def ble_model_from_serial(serial: object) -> str | None:
@@ -102,42 +113,55 @@ def ble_model_from_serial(serial: object) -> str | None:
     return "350" if value.startswith("350") else None
 
 
+def ble_mode_to_ha(mode_num: int, model: str | None) -> str:
+    """Mode 10 is Heat/Cool on a 350, and Auto on other model families."""
+    if model == "350" and mode_num == 10:
+        return "heat_cool"
+    return BLE_MODE_NUM_TO_HA.get(mode_num, "off")
+
+
 def ble_supported_hvac_modes(model: str | None) -> list[str]:
-    """Return only modes documented for a recognized BLE model."""
-    modes = ["off", "fan_only", "cool", "heat", "heat_cool", "auto", "dry"]
+    """Return model-specific fallback modes when zone config is unavailable."""
+    modes = ["off", "fan_only", "cool", "heat", "auto", "dry"]
     if model == "350":
         modes.remove("dry")
+        modes.insert(4, "heat_cool")
     return modes
 
-# Device-specific equipment source for diagnostics and future command
-# selection.  HA's generic HVACMode cannot distinguish these three modes.
+
+# Direct equipment selection; separate from the per-zone Heat source choice.
 BLE_EQUIPMENT_MODE_NUM_TO_NAME = {
-    0: "off",
-    1: "fan_only",
-    2: "cool",
-    4: "gas",
-    5: "heat_pump",
-    10: "auto_heat_pump",
-    11: "auto_gas",
+    0: "off", 1: "fan_only", 2: "cool", 4: "gas", 5: "heat_pump",
+    10: "auto_heat_pump", 11: "auto_gas",
 }
 BLE_EQUIPMENT_MODE_NAME_TO_DEVICE = {
-    "off": 0,
-    "fan_only": 1,
-    "cool": 2,
-    "gas": 4,
-    "heat_pump": 5,
-    "auto_heat_pump": 10,
-    "auto_gas": 11,
+    name: number for number, name in BLE_EQUIPMENT_MODE_NUM_TO_NAME.items()
 }
 BLE_EQUIPMENT_MODE_LABELS = {
-    "off": "Off",
-    "fan_only": "Fan Only",
-    "cool": "Cool",
-    "gas": "Gas",
-    "heat_pump": "Heat Pump",
-    "auto_gas": "Auto Gas",
+    "off": "Off", "fan_only": "Fan Only", "cool": "Cool", "gas": "Gas",
+    "heat_pump": "Heat Pump", "auto_gas": "Auto Gas",
     "auto_heat_pump": "Auto Heat Pump",
 }
+
+# Heat source option keys (used by the per-zone "Heat source" select)
+HEAT_SOURCE_BY_MODE = {
+    4: "furnace",
+    5: "heat_pump",
+    7: "electric_heat",
+    3: "both",
+}
+MODE_BY_HEAT_SOURCE = {v: k for k, v in HEAT_SOURCE_BY_MODE.items()}
+HEAT_SOURCE_LABELS = {
+    "furnace":       "Furnace",
+    "heat_pump":     "Heat pump",
+    "electric_heat": "Heat pump / heat strip",
+    "both":          "Both heat sources",
+}
+# Used when the thermostat doesn't report its configuration: offer furnace
+# first (the default), then heat pump (mode 5) and electric heat (mode 7) —
+# boards differ in which number drives the heat pump.
+DEFAULT_HEAT_MODE = 4
+FALLBACK_HEAT_MODES = (4, 5, 7)
 
 # ── BLE response array indices (info = Z_sts["zone_key"]) ──────────────────
 BLE_IDX_AUTO_HEAT_SP   = 0
@@ -191,6 +215,17 @@ BLE_FAN_MODE_DEVICE_TO_HA = {
     128: "auto",
 }
 
+# Earlier EasyTouch families use 2 for High and 66 for Cycled High;
+# the captured 350 firmware uses those values for Medium instead.
+BLE_FAN_MODE_STANDARD_DEVICE_TO_HA = {
+    0: "off", 1: "low", 2: "high", 65: "low", 66: "high", 128: "auto",
+}
+BLE_FAN_MODES_STANDARD_DEVICE = {
+    "off": 0, "low": 1, "high": 2,
+    "cycled_low": 65, "cycled_high": 66, "auto": 128,
+}
+BLE_FAN_MODES_STANDARD_FAN_ONLY = {"off": 0, "low": 1, "high": 2}
+
 # ── WiFi HVAC Mode mappings ──────────────────────────────────────────────────
 # Status byte values at data0[11:13] (hex → HA mode)
 WIFI_CONTROL_MODE_MAP = {
@@ -202,11 +237,13 @@ WIFI_CONTROL_MODE_MAP = {
 }
 
 # WiFi Fan mode nibble at data0[15:16]
+# 0-3 are manual speeds (the same values sent by the set-fan command below);
+# 8-10 are auto with the speed it is currently running at.
 WIFI_FAN_STATE_MAP = {
     0:  ("off",    "off"),    # (fan_mode, fan_state)
-    1:  ("on",     "low"),
-    2:  ("on",     "medium"),
-    3:  ("auto",   "high"),
+    1:  ("low",    "low"),
+    2:  ("medium", "medium"),
+    3:  ("high",   "high"),
     8:  ("auto",   "low"),
     9:  ("auto",   "medium"),
     10: ("auto",   "high"),

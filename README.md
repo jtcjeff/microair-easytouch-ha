@@ -13,6 +13,7 @@ A full-featured Home Assistant custom integration for **Micro-Air EasyTouch RV t
 - **Full HVAC mode control** — Off, Cool, Heat, Auto, Heat/Cool, Dry, Fan Only
 - **Equipment mode control** — Gas, Heat Pump, Auto Gas, Auto Heat Pump (Bluetooth)
 - **Fan speed control** — Off, Low, Medium, High, Cycled Low/Medium/High, Full Auto
+- **Auto mode setpoints** — Bluetooth uses separate heat/cool setpoints; WiFi uses a single setpoint
 - **HVAC action reporting** — know when the unit is actually Heating, Cooling, or Idle
 - **Temperature sensors** — per-zone current temperature
 - **Reboot button** — (Bluetooth only) remotely restart the thermostat
@@ -87,7 +88,20 @@ For each zone the integration creates:
 | Zone N Thermostat | `climate` | Full HVAC control — mode, fan speed, setpoint |
 | Zone N Temperature | `sensor` | Current temperature reading |
 | Zone N Reported Operating State | `sensor` | Reported BLE operating code as a state, recorded in History and Logbook |
+| Zone N Heat source | `select` | Which heat source "Heat" uses — Furnace, Heat pump / heat strip, … (only what that zone's equipment reports) *(Bluetooth only)* |
+| Zone N Equipment Mode | `select` | Direct Bluetooth equipment mode selection, including Fan Only and Auto Heat Pump |
 | Reboot | `button` | Restart the thermostat *(Bluetooth only)* |
+| System off / System on | `button` | Turn **every** zone off or on at once *(Bluetooth only)* |
+
+### Zone off vs. system off (Bluetooth)
+
+Setting a zone's thermostat to **Off** turns off only that zone. To shut down the whole system, press the **System off** button.
+
+### Heat sources (Bluetooth)
+
+At startup the integration asks each zone what equipment it has, and the thermostat entity only offers the modes that zone supports. The detected config is logged at INFO level (`Zone N config: ...`). If a zone reports both a furnace and a heat pump or heat strip, pick one with **Zone N Heat source**. Changing it while the zone is heating switches over right away; otherwise the choice is saved and used the next time the zone is set to Heat. If the thermostat's config can't be read, every zone offers Furnace, Heat pump and "Heat pump / heat strip" (Furnace is the default).
+
+The same choice is a **preset** on each zone's thermostat entity, so you can put it right on the dashboard card: edit the Thermostat card → **Features** → add **Preset modes**. It can also be set from automations with `climate.set_preset_mode`.
 
 Zones are named from their physical protocol IDs (for example, **Zone 1** and
 **Zone 3**) — you can rename them in HA to match your RV layout (e.g. "Living

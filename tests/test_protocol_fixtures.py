@@ -28,7 +28,8 @@ class ProtocolFixtureTests(unittest.TestCase):
     def test_mode_numbers(self):
         const = load_const()
         self.assertEqual(const.BLE_MODE_NUM_TO_HA[5], "heat")
-        self.assertEqual(const.BLE_MODE_NUM_TO_HA[10], "heat_cool")
+        self.assertEqual(const.ble_mode_to_ha(10, "350"), "heat_cool")
+        self.assertEqual(const.ble_mode_to_ha(10, None), "auto")
         self.assertEqual(const.BLE_MODE_NUM_TO_HA[11], "auto")
         self.assertEqual(const.BLE_EQUIPMENT_MODE_NUM_TO_NAME[11], "auto_gas")
         self.assertEqual(const.BLE_EQUIPMENT_MODE_NUM_TO_NAME[1], "fan_only")

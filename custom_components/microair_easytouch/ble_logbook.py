@@ -30,7 +30,7 @@ def _fields(value: dict[str, Any], prefix: str = "") -> list[str]:
 def format_ble_poll(
     outcome: str,
     mac_address: str,
-    trace: dict[str, str | None],
+    trace: dict[str, Any],
     zones: dict[int, Any],
 ) -> str:
     """Show decoded key/value pairs first and retain exact bytes for review."""
@@ -61,5 +61,16 @@ def format_ble_poll(
                     sections.append(f"{label} received: {_value(decoded)}")
         if raw_hex is not None:
             sections.append(f"{label} exact bytes (hex): {raw_hex}")
+
+    for index, response in enumerate(trace.get("config_responses", []), start=1):
+        raw = response["raw"]
+        try:
+            decoded = json.loads(raw)
+        except (ValueError, TypeError):
+            sections.append(f"Config response {index} undecoded text: {raw}")
+        else:
+            fields = "; ".join(_fields(decoded)) if isinstance(decoded, dict) else _value(decoded)
+            sections.append(f"Config response {index}: {fields}")
+        sections.append(f"Config response {index} exact bytes (hex): {response['hex']}")
 
     return " | ".join(sections)

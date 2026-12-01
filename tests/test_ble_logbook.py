@@ -28,6 +28,10 @@ class BLELogbookTests(unittest.TestCase):
                 "bb01_hex": "7b2261223a317d",
                 "ff01_raw": '{"Z_sts":{"0":[1,2],"2":[3,4]},"PRM":[5]}',
                 "ff01_hex": "abcd",
+                "config_responses": [
+                    {"raw": '{"CFG":{"MA":[2,4]}}', "hex": "aabb"},
+                    {"raw": '{"CFG":{"MA":[2,4,7]}}', "hex": "ccdd"},
+                ],
             },
             {0: Zone("heat_cool", "unknown"), 2: Zone("cool", "on")},
         )
@@ -37,6 +41,8 @@ class BLELogbookTests(unittest.TestCase):
             "zone1.state=Standby", "FF01 received: Z_sts.0=[1,2]",
             "Z_sts.2=[3,4]", "PRM=[5]", "BB01 exact bytes (hex): 7b2261223a317d",
             "FF01 exact bytes (hex): abcd",
+            "Config response 1: CFG.MA=[2,4]",
+            "Config response 2: CFG.MA=[2,4,7]",
         ):
             self.assertIn(expected, message)
 
