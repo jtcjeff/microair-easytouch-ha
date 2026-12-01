@@ -72,6 +72,10 @@ BLE_CURRENT_MODE_MAP = {
     35: "cool",
     36: "heat",
     37: "heat",
+    # Device 350006233, firmware 1.0.7.0: BB01 reports Standby for 48
+    # and Heating for 60.  The active heat source is not encoded here.
+    48: "off",
+    60: "heat",
     64: "cycle_delay",
     65: "cycle_delay",
     96: "cycle_delay",

@@ -148,6 +148,19 @@ async def test_350_config_requests_sparse_physical_zones(hass):
     assert [call.args[1]["Zone"] for call in c._request.await_args_list] == [0, 2]
 
 
+async def test_350_code_60_heats_and_code_48_is_standby(hass):
+    c = ble(hass, zones=2)
+    c.model_number = "350"
+    c.data = c._parse_all_zones({
+        "Z_sts": {"0": info(10, cur=60), "2": info(10, cur=48)},
+        "PRM": [0, 13, 38, 78],
+    })
+    assert c.data[0].operating_state == "Heat (code 60)"
+    assert c.data[0].hvac_action.value == "heating"
+    assert c.data[2].operating_state == "Standby"
+    assert c.data[2].hvac_action.value == "idle"
+
+
 async def test_mode7_reads_as_heat(hass):
     c = ble(hass); with_status(c, 7, 0, 0)
     zd = c.data[0]

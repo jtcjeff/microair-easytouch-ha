@@ -1152,6 +1152,7 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
                 zd.current_mode_number = cur_num
                 cur_str = BLE_CURRENT_MODE_MAP.get(cur_num)
                 zd.operating_state = (
+                    "Heat (code 60)" if cur_num == 60 else
                     "Standby" if cur_str == "off" else
                     cur_str.replace("_", " ").title() if cur_str else
                     f"Unknown (code {cur_num})"
