@@ -161,6 +161,19 @@ async def test_350_code_60_heats_and_code_48_is_standby(hass):
     assert c.data[2].hvac_action.value == "idle"
 
 
+async def test_350_separates_zone_outdoor_sensor_from_cloud_weather(hass):
+    c = ble(hass, zones=2)
+    c.model_number = "350"
+    zone_1, zone_3 = info(10, cur=60), info(10, cur=32)
+    zone_1[13], zone_3[13] = 31, 32
+    parsed = c._parse_all_zones({
+        "Z_sts": {"0": zone_1, "2": zone_3},
+        "PRM": [0, 13, 38, 78],
+    })
+    assert (parsed[0].outside_temp, parsed[2].outside_temp) == (31, 32)
+    assert (parsed[0].weather_temp, parsed[2].weather_temp) == (38, 38)
+
+
 async def test_mode7_reads_as_heat(hass):
     c = ble(hass); with_status(c, 7, 0, 0)
     zd = c.data[0]

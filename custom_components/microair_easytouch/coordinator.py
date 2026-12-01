@@ -89,6 +89,7 @@ class MicroAirData:
 
     current_temp: float | None = None
     outside_temp: float | None = None
+    weather_temp: float | None = None
     system_power: bool | None = None
     setpoint: float | None = None          # heat/cool/dry setpoint
     setpoint_high: float | None = None     # auto-mode cool setpoint
@@ -1052,7 +1053,7 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
             BLE_IDX_COOL_SP, BLE_IDX_CURRENT_MODE, BLE_IDX_DRY_SP,
             BLE_IDX_FAN_ONLY_MODE, BLE_IDX_HEAT_FAN_MODE,
             BLE_IDX_HEAT_SP, BLE_IDX_MODE_NUM, BLE_IDX_TEMPERATURE,
-            BLE_IDX_PRM_OUTSIDE_TEMP,
+            BLE_IDX_OUTSIDE_TEMP, BLE_IDX_PRM_WEATHER_TEMP,
             BLE_CURRENT_MODE_MAP, BLE_EQUIPMENT_MODE_NUM_TO_NAME,
             BLE_FAN_MODE_FAN_ONLY_DEVICE_TO_HA,
             BLE_FAN_MODE_STANDARD_DEVICE_TO_HA,
@@ -1083,9 +1084,14 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
 
             try:
                 zd.current_temp = _safe(info, BLE_IDX_TEMPERATURE)
-                # PRM[2] tracks the outside-air temperature.  The 10:47
-                # capture reported 57°F in the app and PRM[2] was 57.
-                zd.outside_temp = _safe(param, BLE_IDX_PRM_OUTSIDE_TEMP)
+                # The zone array reports its own outdoor sensor. PRM[2]
+                # instead follows the shared current-weather temperature.
+                zd.outside_temp = (
+                    _safe(info, BLE_IDX_OUTSIDE_TEMP)
+                    if self.model_number == "350"
+                    else _safe(param, BLE_IDX_PRM_WEATHER_TEMP)
+                )
+                zd.weather_temp = _safe(param, BLE_IDX_PRM_WEATHER_TEMP)
 
                 power = status.get("PWR")
                 if power == "On":

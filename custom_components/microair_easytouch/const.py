@@ -179,8 +179,9 @@ BLE_IDX_AUTO_FAN_MODE  = 9
 BLE_IDX_MODE_NUM       = 10
 BLE_IDX_HEAT_FAN_MODE  = 11
 BLE_IDX_TEMPERATURE    = 12
+BLE_IDX_OUTSIDE_TEMP   = 13  # Per-zone outdoor sensor on EasyTouch 350
 BLE_IDX_CURRENT_MODE   = 15
-BLE_IDX_PRM_OUTSIDE_TEMP = 2
+BLE_IDX_PRM_WEATHER_TEMP = 2  # Shared cloud weather temperature
 
 # BLE Fan mode mappings
 BLE_FAN_MODES_FULL = {

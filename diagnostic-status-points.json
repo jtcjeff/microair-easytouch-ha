@@ -26,16 +26,22 @@
       "9": "auto/heat-pump fan setting",
       "10": "equipment/mode number",
       "12": "ambient temperature",
+      "13": "per-zone outdoor sensor temperature",
       "15": "current operating mode number"
     }
   },
   "points": {
     "outside_air_sensor": {
-      "status": "observed_in_prm",
-      "zone1": "The 10:47 app value was 57°F and PRM[2] was 57",
-      "zone3": "The same PRM[2] value is available while zone 3 is reported",
-      "implementation": "The working fork stores PRM[2] as outside_temp and exposes it as the climate attribute outside_temperature",
-      "confidence": "confirmed by app/PRM correlations at 57°F and 58°F"
+      "status": "observed_per_zone",
+      "zone1": "On 2026-12-01 the hardware showed 31°F and zone 1 Z_sts[13] was 31",
+      "zone3": "The hardware showed 32°F and zone 3 Z_sts[13] was 32",
+      "implementation": "The fork stores each zone's Z_sts[13] as outside_temp and exposes it as outside_temperature",
+      "confidence": "confirmed by simultaneous hardware display and separate zone array values"
+    },
+    "current_weather_temperature": {
+      "status": "observed_shared",
+      "finding": "PRM[2] was 38°F while the hardware outdoor sensors reported 31°F and 32°F; user identified 38°F as the cloud current-weather temperature",
+      "implementation": "The fork stores PRM[2] as weather_temp and exposes a Current Weather Temperature sensor"
     },
     "auto_gas_fan_field": {
       "status": "observed",

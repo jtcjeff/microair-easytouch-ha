@@ -58,6 +58,15 @@ SENSOR_DESCRIPTIONS: tuple[MicroAirSensorDescription, ...] = (
         icon="mdi:weather-partly-cloudy",
         value_fn=lambda d: d.outside_temp,
     ),
+    MicroAirSensorDescription(
+        key="weather_temperature",
+        name="Current Weather Temperature",
+        device_class=SensorDeviceClass.TEMPERATURE,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfTemperature.FAHRENHEIT,
+        icon="mdi:weather-partly-cloudy",
+        value_fn=lambda d: d.weather_temp,
+    ),
 )
 
 
