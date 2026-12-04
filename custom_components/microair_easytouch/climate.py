@@ -35,8 +35,15 @@ from .coordinator import MicroAirBLECoordinator, MicroAirData, MicroAirWiFiCoord
 
 _LOGGER = logging.getLogger(__name__)
 
-TEMP_MIN = 60.0
+# Default setpoint limits, used when the thermostat doesn't report its own.
+# Heating can go down to 55°F (e.g. to keep the coach from freezing while
+# away); cooling and dry stay at 60°F so the A/C isn't asked to run a coil
+# that cold.
+TEMP_MIN_HEAT = 55.0
+TEMP_MIN_COOL = 60.0
+TEMP_MIN = TEMP_MIN_HEAT
 TEMP_MAX = 90.0
+COOLING_MODES = (HVACMode.COOL, HVACMode.DRY)
 TEMP_STEP = 1.0
 
 
@@ -198,9 +205,18 @@ class MicroAirClimate(CoordinatorEntity, ClimateEntity):
 
     @property
     def min_temp(self) -> float:
+        """Lowest setpoint for the zone's current mode.
+
+        Cool/Dry stop at 60°F; Heat, Auto (whose low setpoint is the heat
+        one) and Off/Fan go down to 55°F. The thermostat's own limits are
+        used instead whenever it reports them.
+        """
         zc = self._ble_zone_config()
-        limits = [v for v in ((zc.min_cool, zc.min_heat) if zc else ()) if v]
-        return float(min(limits)) if limits else TEMP_MIN
+        cool_min = (zc.min_cool if zc else None) or TEMP_MIN_COOL
+        heat_min = (zc.min_heat if zc else None) or TEMP_MIN_HEAT
+        if self.hvac_mode in COOLING_MODES:
+            return float(cool_min)
+        return float(min(heat_min, cool_min))
 
     @property
     def max_temp(self) -> float:

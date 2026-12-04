@@ -89,6 +89,10 @@ For each zone the integration creates:
 
 Setting a zone's thermostat to **Off** turns off only that zone. To shut down the whole system, press the **System off** button.
 
+### Setpoint limits
+
+Heat (and the low setpoint in Auto) can be set as low as **55°F**, handy for keeping the coach above freezing while you're away. Cool and Dry stop at 60°F. If the thermostat reports its own limits, those are used instead.
+
 ### Heat sources (Bluetooth)
 
 At startup the integration asks each zone what equipment it has, and the thermostat entity only offers the modes that zone supports. The detected config is logged at INFO level (`Zone N config: ...`). If a zone reports both a furnace and a heat pump or heat strip, pick one with **Zone N Heat source**. Changing it while the zone is heating switches over right away; otherwise the choice is saved and used the next time the zone is set to Heat. If the thermostat's config can't be read, every zone offers Furnace, Heat pump and "Heat pump / heat strip" (Furnace is the default).
