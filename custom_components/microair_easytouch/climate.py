@@ -28,7 +28,6 @@ from .const import (
     ble_supported_hvac_modes,
     HEAT_SOURCE_BY_MODE,
     HEAT_SOURCE_LABELS,
-    MODE_BY_HEAT_SOURCE,
 )
 
 LABEL_TO_HEAT_SOURCE = {label: key for key, label in HEAT_SOURCE_LABELS.items()}
@@ -175,11 +174,7 @@ class MicroAirClimate(CoordinatorEntity, ClimateEntity):
     def _heat_source_labels(self) -> list[str]:
         if self._conn_type != CONN_TYPE_BLE:
             return []
-        return [
-            HEAT_SOURCE_LABELS[HEAT_SOURCE_BY_MODE[m]]
-            for m in self.coordinator.available_heat_modes(self._zone)
-            if m in HEAT_SOURCE_BY_MODE
-        ]
+        return self.coordinator.heat_source_options(self._zone)
 
     @property
     def supported_features(self) -> ClimateEntityFeature:
@@ -197,18 +192,12 @@ class MicroAirClimate(CoordinatorEntity, ClimateEntity):
     def preset_mode(self) -> str | None:
         if not self.preset_modes:
             return None
-        mode = self.coordinator.displayed_heat_mode(self._zone)
-        if mode not in HEAT_SOURCE_BY_MODE:
-            return None
-        return HEAT_SOURCE_LABELS[HEAT_SOURCE_BY_MODE[mode]]
+        return self.coordinator.current_heat_source_option(self._zone)
 
     async def async_set_preset_mode(self, preset_mode: str) -> None:
-        source = LABEL_TO_HEAT_SOURCE.get(preset_mode)
-        if source is None or preset_mode not in (self.preset_modes or []):
+        if preset_mode not in (self.preset_modes or []):
             raise ValueError(f"Unknown heat source: {preset_mode}")
-        await self.coordinator.async_set_heat_source(
-            self._zone, MODE_BY_HEAT_SOURCE[source]
-        )
+        await self.coordinator.async_select_heat_source_option(self._zone, preset_mode)
 
     @property
     def min_temp(self) -> float:

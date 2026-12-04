@@ -166,6 +166,10 @@ HEAT_SOURCE_LABELS = {
 # boards differ in which number drives the heat pump.
 DEFAULT_HEAT_MODE = 4
 FALLBACK_HEAT_MODES = (4, 5, 7)
+# The 350 series is confirmed to use 5 for its heat pump (PR #5 captures)
+FALLBACK_HEAT_MODES_350 = (4, 5)
+# Heat source option that turns on automatic switching by outdoor temperature
+HEAT_SOURCE_AUTO_LABEL = "Auto (outdoor temp)"
 
 # ── Automatic heat source (heat pump above an outdoor cutoff, furnace below) ─
 BLE_MODE_FURNACE = 4

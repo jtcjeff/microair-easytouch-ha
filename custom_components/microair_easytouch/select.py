@@ -21,7 +21,6 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from .const import (
     CONF_MAC_ADDRESS,
     DOMAIN,
-    HEAT_SOURCE_BY_MODE,
     HEAT_SOURCE_LABELS,
     MODE_BY_HEAT_SOURCE,
 )
@@ -89,18 +88,12 @@ class MicroAirHeatSourceSelect(CoordinatorEntity, SelectEntity, RestoreEntity):
 
     @property
     def options(self) -> list[str]:
-        return [
-            HEAT_SOURCE_LABELS[HEAT_SOURCE_BY_MODE[m]]
-            for m in self.coordinator.available_heat_modes(self._zone)
-            if m in HEAT_SOURCE_BY_MODE
-        ]
+        # Auto switching is on the card's preset list and its own switch
+        return self.coordinator.heat_source_options(self._zone, include_auto=False)
 
     @property
     def current_option(self) -> str | None:
-        mode = self.coordinator.displayed_heat_mode(self._zone)
-        if mode is None or mode not in HEAT_SOURCE_BY_MODE:
-            return None
-        return HEAT_SOURCE_LABELS[HEAT_SOURCE_BY_MODE[mode]]
+        return self.coordinator.current_heat_source_option(self._zone, include_auto=False)
 
     @property
     def available(self) -> bool:
@@ -120,9 +113,4 @@ class MicroAirHeatSourceSelect(CoordinatorEntity, SelectEntity, RestoreEntity):
         }
 
     async def async_select_option(self, option: str) -> None:
-        source = LABEL_TO_SOURCE.get(option)
-        if source is None:
-            return
-        await self.coordinator.async_set_heat_source(
-            self._zone, MODE_BY_HEAT_SOURCE[source]
-        )
+        await self.coordinator.async_select_heat_source_option(self._zone, option)

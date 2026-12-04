@@ -229,7 +229,7 @@ async def test_heat_source_preset_on_card(hass):
     e = MicroAirClimate(c, MagicMock(title="t"), "id", CONN_TYPE_BLE, 0)
     # No config read → furnace, heat pump, electric heat all offered
     assert e.supported_features & ClimateEntityFeature.PRESET_MODE
-    assert e.preset_modes == ["Furnace", "Heat pump", "Heat pump / heat strip"]
+    assert e.preset_modes == ["Furnace", "Heat pump", "Heat pump / heat strip", "Auto (outdoor temp)"]
     assert e.preset_mode == "Furnace"
     await e.async_set_preset_mode("Heat pump")  # zone is heating → switches now
     assert sent(c) == {"zone": 0, "power": 1, "mode": 5}

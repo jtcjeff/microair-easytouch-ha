@@ -24,6 +24,11 @@ from .const import (
     BLE_HEAT_MODE_NUMS,
     BLE_MODE_ZONE_OFF,
     FALLBACK_HEAT_MODES,
+    FALLBACK_HEAT_MODES_350,
+    HEAT_SOURCE_AUTO_LABEL,
+    HEAT_SOURCE_BY_MODE,
+    HEAT_SOURCE_LABELS,
+    MODE_BY_HEAT_SOURCE,
     AUTO_HEAT_DEFAULT_CUTOFF,
     AUTO_HEAT_HYSTERESIS,
     AUTO_HEAT_MIN_DWELL,
@@ -559,8 +564,45 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
         """Device heat-mode numbers this zone supports (falls back to furnace)."""
         zc = self.zone_config(zone)
         if zc is None:
-            return list(FALLBACK_HEAT_MODES)
+            return list(
+                FALLBACK_HEAT_MODES_350 if self.model_number == "350"
+                else FALLBACK_HEAT_MODES
+            )
         return zc.heat_modes
+
+    # Heat source choices as shown on the card (preset) and the select
+
+    def heat_source_options(self, zone: int, include_auto: bool = True) -> list[str]:
+        """Heat source choices. The card's preset list adds "Auto (outdoor
+        temp)"; the Heat source select leaves it out (include_auto=False)."""
+        labels = [
+            HEAT_SOURCE_LABELS[HEAT_SOURCE_BY_MODE[m]]
+            for m in self.available_heat_modes(zone)
+            if m in HEAT_SOURCE_BY_MODE
+        ]
+        if include_auto and self.auto_heat_eligible(zone):
+            labels.append(HEAT_SOURCE_AUTO_LABEL)
+        return labels
+
+    def current_heat_source_option(
+        self, zone: int, include_auto: bool = True
+    ) -> str | None:
+        if include_auto and self.auto_heat_active(zone):
+            return HEAT_SOURCE_AUTO_LABEL
+        mode = self.displayed_heat_mode(zone)
+        if mode not in HEAT_SOURCE_BY_MODE:
+            return None
+        return HEAT_SOURCE_LABELS[HEAT_SOURCE_BY_MODE[mode]]
+
+    async def async_select_heat_source_option(self, zone: int, option: str) -> None:
+        """Apply a choice from the card preset or the Heat source select."""
+        if option not in self.heat_source_options(zone):
+            raise ValueError(f"Unknown heat source: {option}")
+        if option == HEAT_SOURCE_AUTO_LABEL:
+            await self.async_set_auto_heat(zone, True)
+            return
+        source = next(k for k, v in HEAT_SOURCE_LABELS.items() if v == option)
+        await self.async_set_heat_source(zone, MODE_BY_HEAT_SOURCE[source])
 
     def heat_mode_for(self, zone: int) -> int | None:
         """Which device mode to send for HA's "heat" on this zone."""

@@ -142,3 +142,33 @@ async def test_entities_only_for_zones_with_both_sources(hass):
     assert c.cutoff_for(0) == 35 and sw.is_on
     assert sent_modes(c) == [5]                                   # 50 > 35 → heat pump
     assert sw.extra_state_attributes["outdoor_temperature"] == 50
+
+
+async def test_auto_on_card_preset_but_not_in_select(hass):
+    from custom_components.microair_easytouch.climate import MicroAirClimate
+    from custom_components.microair_easytouch.const import CONN_TYPE_BLE
+    c = ble(hass)
+    status(c, 4, 55)
+    card = MicroAirClimate(c, MagicMock(title="t"), "id", CONN_TYPE_BLE, 0)
+    sel = MicroAirHeatSourceSelect(c, MagicMock(title="t"), "AA:BB", 0)
+    assert card.preset_modes == ["Furnace", "Heat pump", "Auto (outdoor temp)"]
+    assert "Auto (outdoor temp)" not in sel.options
+    # Picking Auto on the card turns automatic switching on and applies it
+    await card.async_set_preset_mode("Auto (outdoor temp)")
+    assert c.auto_heat_enabled[0] is True
+    assert card.preset_mode == "Auto (outdoor temp)"
+    assert sel.current_option == "Furnace"       # the select shows what's running
+    assert sent_modes(c) == [5]                  # 55°F → heat pump
+    # Picking a source on the card turns it back off
+    await card.async_set_preset_mode("Furnace")
+    assert c.auto_heat_enabled[0] is False
+    # Cool-only zone: no Auto preset
+    cool = MicroAirClimate(c, MagicMock(title="t"), "id", CONN_TYPE_BLE, 1)
+    assert cool.preset_modes is None
+
+
+async def test_350_without_config_offers_furnace_and_heat_pump_only(hass):
+    c = MicroAirBLECoordinator(hass, "AA:BB", "", "", "t", zone_count=1)
+    c.model_number = "350"
+    assert c.available_heat_modes(0) == [4, 5]
+    assert c.heat_source_options(0) == ["Furnace", "Heat pump", "Auto (outdoor temp)"]
