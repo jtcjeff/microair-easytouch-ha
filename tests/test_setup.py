@@ -40,4 +40,17 @@ async def test_ble_entry_sets_up_entities(hass):
         await hass.services.async_call("button", "press",
             {"entity_id": "button.rv_system_off"}, blocking=True)
         assert send.await_args.args[0]["Changes"] == {"zone": 0, "power": 0}
+        # Auto heat source: only zone 1 has a furnace and a heat pump
+        assert hass.states.get("switch.rv_zone_1_auto_heat_source").state == "off"
+        assert hass.states.get("number.rv_zone_1_heat_pump_cutoff").state == "40.0"
+        assert hass.states.get("switch.rv_zone_2_auto_heat_source") is None
+        assert not any("equipment_mode" in i for i in ids)
+        await hass.services.async_call("number", "set_value",
+            {"entity_id": "number.rv_zone_1_heat_pump_cutoff", "value": 35}, blocking=True)
+        assert hass.states.get("number.rv_zone_1_heat_pump_cutoff").state == "35.0"
+        await hass.services.async_call("switch", "turn_on",
+            {"entity_id": "switch.rv_zone_1_auto_heat_source"}, blocking=True)
+        # No outdoor reading in this status → safe choice is the furnace
+        assert send.await_args.args[0]["Changes"]["mode"] == 4
+        assert hass.states.get("switch.rv_zone_1_auto_heat_source").state == "on"
         assert await hass.config_entries.async_unload(entry.entry_id)

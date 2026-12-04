@@ -7,7 +7,7 @@ DOMAIN = "microair_easytouch"
 
 # Platforms
 PLATFORMS_WIFI = ["climate", "sensor"]
-PLATFORMS_BLE = ["climate", "sensor", "button", "select"]
+PLATFORMS_BLE = ["climate", "sensor", "button", "select", "switch", "number"]
 
 # Config entry keys
 CONF_CONNECTION_TYPE = "connection_type"
@@ -166,6 +166,19 @@ HEAT_SOURCE_LABELS = {
 # boards differ in which number drives the heat pump.
 DEFAULT_HEAT_MODE = 4
 FALLBACK_HEAT_MODES = (4, 5, 7)
+
+# ── Automatic heat source (heat pump above an outdoor cutoff, furnace below) ─
+BLE_MODE_FURNACE = 4
+BLE_HEAT_PUMP_MODE_NUMS = (5, 7)
+BLE_MODE_AUTO_HEAT_PUMP = 10
+BLE_MODE_AUTO_FURNACE = 11
+AUTO_HEAT_DEFAULT_CUTOFF = 40.0      # °F — heat pump above, furnace at/below
+AUTO_HEAT_MIN_CUTOFF = 20.0
+AUTO_HEAT_MAX_CUTOFF = 60.0
+AUTO_HEAT_HYSTERESIS = 3.0           # °F above the cutoff before going back to the heat pump
+AUTO_HEAT_MIN_DWELL = 15 * 60        # seconds between automatic switches
+AUTO_HEAT_STALE_AFTER = 10 * 60      # seconds an outdoor reading stays usable
+OUTDOOR_TEMP_VALID_RANGE = (-40.0, 130.0)
 
 # ── BLE response array indices (info = Z_sts["zone_key"]) ──────────────────
 BLE_IDX_AUTO_HEAT_SP   = 0

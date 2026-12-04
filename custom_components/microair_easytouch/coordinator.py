@@ -24,6 +24,15 @@ from .const import (
     BLE_HEAT_MODE_NUMS,
     BLE_MODE_ZONE_OFF,
     FALLBACK_HEAT_MODES,
+    AUTO_HEAT_DEFAULT_CUTOFF,
+    AUTO_HEAT_HYSTERESIS,
+    AUTO_HEAT_MIN_DWELL,
+    AUTO_HEAT_STALE_AFTER,
+    BLE_HEAT_PUMP_MODE_NUMS,
+    BLE_MODE_AUTO_FURNACE,
+    BLE_MODE_AUTO_HEAT_PUMP,
+    BLE_MODE_FURNACE,
+    OUTDOOR_TEMP_VALID_RANGE,
     BLE_JSON_CMD_UUID,
     BLE_JSON_RETURN_UUID,
     BLE_MAX_AUTH_ATTEMPTS,
@@ -532,6 +541,14 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
         # Per-zone heat-mode number to use when HA asks for plain "heat"
         self.heat_mode_preference: dict[int, int] = {}
 
+        # Automatic heat source (per zone): heat pump above the outdoor
+        # cutoff, furnace at or below it. Off unless the user turns it on.
+        self.auto_heat_enabled: dict[int, bool] = {}
+        self.heat_pump_cutoff: dict[int, float] = {}
+        self._auto_heat_last_switch: dict[int, float] = {}
+        self._last_outdoor: dict[int, tuple[float, float]] = {}  # zone → (temp, monotonic)
+        self.auto_heat_status: dict[int, str] = {}
+
     # ── Heat source helpers ──────────────────────────────────────────────────
 
     def zone_config(self, zone: int) -> ZoneConfig | None:
@@ -550,6 +567,9 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
         available = self.available_heat_modes(zone)
         if not available:
             return None
+        if self.auto_heat_active(zone):
+            target, _ = self.auto_heat_target(zone)
+            return BLE_MODE_FURNACE if target == "furnace" else self._heat_pump_mode(zone)
         zd = (self.data or {}).get(zone)
         # Already heating with a valid source → keep it
         if zd and zd.mode_num in available:
@@ -563,6 +583,12 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
         """Which device auto-mode number to send for HA's "auto"."""
         zc = self.zone_config(zone)
         zd = (self.data or {}).get(zone)
+        if self.auto_heat_active(zone) and (
+            zc is None
+            or {BLE_MODE_AUTO_HEAT_PUMP, BLE_MODE_AUTO_FURNACE} <= zc.modes
+        ):
+            target, _ = self.auto_heat_target(zone)
+            return BLE_MODE_AUTO_FURNACE if target == "furnace" else BLE_MODE_AUTO_HEAT_PUMP
         if zd and zd.mode_num in BLE_AUTO_MODE_NUMS and (
             zc is None or zd.mode_num in zc.modes
         ):
@@ -572,6 +598,147 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
                 if m in zc.modes:
                     return m
         return 11
+
+    # ── Automatic heat source ────────────────────────────────────────────────
+
+    def _heat_pump_mode(self, zone: int) -> int | None:
+        """The heat pump mode this zone uses (5, or 7 on boards that use it)."""
+        available = self.available_heat_modes(zone)
+        zd = (self.data or {}).get(zone)
+        if zd and zd.mode_num in BLE_HEAT_PUMP_MODE_NUMS and zd.mode_num in available:
+            return zd.mode_num
+        pref = self.heat_mode_preference.get(zone)
+        if pref in BLE_HEAT_PUMP_MODE_NUMS and pref in available:
+            return pref
+        return next((m for m in BLE_HEAT_PUMP_MODE_NUMS if m in available), None)
+
+    def displayed_heat_mode(self, zone: int) -> int | None:
+        """Heat source to show for a zone: what it's heating with right now,
+        otherwise what "Heat" would use."""
+        zd = (self.data or {}).get(zone)
+        running = zd.mode_num if zd else None
+        if running == BLE_MODE_AUTO_HEAT_PUMP:
+            running = self._heat_pump_mode(zone)
+        elif running == BLE_MODE_AUTO_FURNACE:
+            running = BLE_MODE_FURNACE
+        if running in self.available_heat_modes(zone):
+            return running
+        return self.heat_mode_for(zone)
+
+    def auto_heat_eligible(self, zone: int) -> bool:
+        """True when the zone can heat with both a furnace and a heat pump."""
+        return (
+            BLE_MODE_FURNACE in self.available_heat_modes(zone)
+            and self._heat_pump_mode(zone) is not None
+        )
+
+    def auto_heat_active(self, zone: int) -> bool:
+        return bool(self.auto_heat_enabled.get(zone)) and self.auto_heat_eligible(zone)
+
+    def cutoff_for(self, zone: int) -> float:
+        return self.heat_pump_cutoff.get(zone, AUTO_HEAT_DEFAULT_CUTOFF)
+
+    def outdoor_temp(self, zone: int, now: float | None = None) -> float | None:
+        """Outdoor temperature for a zone: its own sensor, else the weather.
+
+        A reading is remembered for a few minutes so one missed value doesn't
+        bounce the zone to the furnace and back.
+        """
+        now = time.monotonic() if now is None else now
+        zd = (self.data or {}).get(zone)
+        low, high = OUTDOOR_TEMP_VALID_RANGE
+        for value in ((zd.outside_temp, zd.weather_temp) if zd else ()):
+            if isinstance(value, (int, float)) and low <= value <= high:
+                self._last_outdoor[zone] = (float(value), now)
+                return float(value)
+        cached = self._last_outdoor.get(zone)
+        if cached and now - cached[1] <= AUTO_HEAT_STALE_AFTER:
+            return cached[0]
+        return None
+
+    def auto_heat_target(self, zone: int, now: float | None = None) -> tuple[str, str]:
+        """("furnace" | "heat_pump", reason) for the zone right now.
+
+        Heat pump above the cutoff, furnace at or below it. Once on the
+        furnace it waits until it's a few degrees above the cutoff before
+        going back to the heat pump, so it doesn't flip back and forth.
+        No outdoor reading → furnace (the safe choice in the cold).
+        """
+        temp = self.outdoor_temp(zone, now)
+        cutoff = self.cutoff_for(zone)
+        if temp is None:
+            return "furnace", "no outdoor temperature"
+        zd = (self.data or {}).get(zone)
+        mode = zd.mode_num if zd else None
+        if mode in (BLE_MODE_FURNACE, BLE_MODE_AUTO_FURNACE):
+            back_to_hp = cutoff + AUTO_HEAT_HYSTERESIS
+            if temp >= back_to_hp:
+                return "heat_pump", f"{temp:g}°F outside ≥ {back_to_hp:g}°F"
+            return "furnace", f"{temp:g}°F outside < {back_to_hp:g}°F"
+        if temp > cutoff:
+            return "heat_pump", f"{temp:g}°F outside > {cutoff:g}°F cutoff"
+        return "furnace", f"{temp:g}°F outside ≤ {cutoff:g}°F cutoff"
+
+    async def async_set_auto_heat(self, zone: int, enabled: bool) -> None:
+        """Turn automatic heat source switching on or off for a zone."""
+        self.auto_heat_enabled[zone] = enabled
+        self._auto_heat_last_switch.pop(zone, None)
+        if enabled and self.data:
+            await self.async_apply_auto_heat(self.data)
+        self.async_update_listeners()
+
+    async def async_set_heat_pump_cutoff(self, zone: int, cutoff: float) -> None:
+        self.heat_pump_cutoff[zone] = float(cutoff)
+        if self.auto_heat_enabled.get(zone) and self.data:
+            await self.async_apply_auto_heat(self.data)
+        self.async_update_listeners()
+
+    async def async_apply_auto_heat(
+        self, data: ZoneData, now: float | None = None
+    ) -> None:
+        """Switch heating zones to the right heat source for the outdoor temp."""
+        now = time.monotonic() if now is None else now
+        for zone, zd in (data or {}).items():
+            if not self.auto_heat_enabled.get(zone):
+                continue
+            if not self.auto_heat_eligible(zone):
+                self.auto_heat_status[zone] = "zone has no furnace + heat pump"
+                continue
+            target, reason = self.auto_heat_target(zone, now)
+            self.auto_heat_status[zone] = f"{target.replace('_', ' ')} ({reason})"
+            mode = zd.mode_num
+            if zd.system_power is False or mode is None:
+                continue
+            if mode == BLE_MODE_FURNACE or mode in BLE_HEAT_PUMP_MODE_NUMS:
+                want = (
+                    BLE_MODE_FURNACE if target == "furnace"
+                    else self._heat_pump_mode(zone)
+                )
+            elif mode in (BLE_MODE_AUTO_FURNACE, BLE_MODE_AUTO_HEAT_PUMP):
+                want = (
+                    BLE_MODE_AUTO_FURNACE if target == "furnace"
+                    else BLE_MODE_AUTO_HEAT_PUMP
+                )
+            else:
+                continue  # not heating (cool, fan, off …) — nothing to do
+            if want is None or want == mode:
+                continue
+            last = self._auto_heat_last_switch.get(zone)
+            if last is not None and now - last < AUTO_HEAT_MIN_DWELL:
+                continue
+            self._auto_heat_last_switch[zone] = now
+            _LOGGER.info(
+                "Zone %d: auto heat source → %s (%s)", zone + 1,
+                target.replace("_", " "), reason,
+            )
+            await self._send_mode_change(zone, want, zd)
+
+    async def _send_mode_change(self, zone: int, mode: int, zd: MicroAirData | None) -> None:
+        changes: dict[str, Any] = {"zone": zone, "mode": mode}
+        if self.model_number != "350" or (zd is not None and zd.system_power is False):
+            changes["power"] = 1
+        if await self._send_command({"Type": "Change", "Zone": zone, "Changes": changes}):
+            await self.async_request_refresh()
 
     # ── Disconnect callback (called by bleak from BLE thread) ────────────────
 
@@ -689,7 +856,13 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
         result: ZoneData = {}
         outcome = "ok"
         try:
-            return await self._update_ble_data(result)
+            data = await self._update_ble_data(result)
+            if any(self.auto_heat_enabled.values()):
+                # Run after this poll's data is stored, outside the BLE lock
+                self.hass.async_create_background_task(
+                    self.async_apply_auto_heat(data), "microair_auto_heat_source"
+                )
+            return data
         except Exception as exc:
             outcome = f"error: {exc}"
             raise
@@ -1251,22 +1424,30 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
             await self.async_request_refresh()
 
     async def async_set_heat_source(self, zone: int, heat_mode: int) -> None:
-        """Remember the zone's preferred heat source; switch now if it's heating."""
+        """Remember the zone's preferred heat source; switch now if it's heating.
+
+        Picking a source by hand turns automatic switching off for the zone,
+        so it doesn't get switched straight back.
+        """
+        if self.auto_heat_enabled.get(zone):
+            _LOGGER.info("Zone %d: heat source picked by hand — auto heat source off", zone + 1)
+            self.auto_heat_enabled[zone] = False
         self.heat_mode_preference[zone] = heat_mode
         zd = (self.data or {}).get(zone)
-        if zd and zd.hvac_mode == HVACMode.HEAT and zd.mode_num != heat_mode:
-            changes = {"zone": zone, "mode": heat_mode}
-            if self.model_number != "350" or zd.system_power is False:
-                changes["power"] = 1
-            command = {
-                "Type": "Change",
-                "Zone": zone,
-                "Changes": changes,
-            }
-            if await self._send_command(command):
-                await self.async_request_refresh()
-        else:
-            self.async_update_listeners()
+        if zd and zd.mode_num in (BLE_MODE_AUTO_FURNACE, BLE_MODE_AUTO_HEAT_PUMP):
+            # Auto mode: pick Auto Heat Pump or Auto Furnace to match
+            want = (
+                BLE_MODE_AUTO_FURNACE if heat_mode == BLE_MODE_FURNACE
+                else BLE_MODE_AUTO_HEAT_PUMP if heat_mode in BLE_HEAT_PUMP_MODE_NUMS
+                else None
+            )
+            if want is not None and want != zd.mode_num:
+                await self._send_mode_change(zone, want, zd)
+                return
+        elif zd and zd.hvac_mode == HVACMode.HEAT and zd.mode_num != heat_mode:
+            await self._send_mode_change(zone, heat_mode, zd)
+            return
+        self.async_update_listeners()
 
     async def async_set_system_power(self, on: bool) -> None:
         """System-wide power — turns every zone on or off together."""
@@ -1275,28 +1456,6 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
             "Zone": 0,
             "Changes": {"zone": 0, "power": 1 if on else 0},
         }
-        if await self._send_command(command):
-            await self.async_request_refresh()
-
-    async def async_set_equipment_mode(self, equipment_mode: str, zone: int = 0) -> None:
-        """Select Gas, Heat Pump, Auto Gas, or Auto HP for a BLE zone."""
-        from .const import BLE_EQUIPMENT_MODE_NAME_TO_DEVICE
-
-        device_mode = BLE_EQUIPMENT_MODE_NAME_TO_DEVICE.get(equipment_mode)
-        if device_mode is None:
-            _LOGGER.warning("Unknown equipment mode: %s", equipment_mode)
-            return
-        command = {
-            "Type": "Change",
-            "Zone": zone,
-            "Changes": {
-                "zone": zone,
-                "mode": device_mode,
-            },
-        }
-        zone_data = (self.data or {}).get(zone)
-        if device_mode != 0 and zone_data and zone_data.system_power is False:
-            command["Changes"]["power"] = 1
         if await self._send_command(command):
             await self.async_request_refresh()
 

@@ -89,13 +89,25 @@ For each zone the integration creates:
 | Zone N Temperature | `sensor` | Current temperature reading |
 | Zone N Reported Operating State | `sensor` | Reported BLE operating code as a state, recorded in History |
 | Zone N Heat source | `select` | Which heat source "Heat" uses — Furnace, Heat pump / heat strip, … (only what that zone's equipment reports) *(Bluetooth only)* |
-| Zone N Equipment Mode | `select` | Direct Bluetooth equipment mode selection, including Fan Only and Auto Heat Pump |
+| Zone N Auto heat source | `switch` | Pick heat pump or furnace automatically from the outdoor temperature (off by default) *(Bluetooth, zones with both)* |
+| Zone N Heat pump cutoff | `number` | Outdoor temperature (°F, default 40) at or below which the zone uses the furnace *(Bluetooth, zones with both)* |
 | Reboot | `button` | Restart the thermostat *(Bluetooth only)* |
 | System off / System on | `button` | Turn **every** zone off or on at once *(Bluetooth only)* |
 
 ### Zone off vs. system off (Bluetooth)
 
 Setting a zone's thermostat to **Off** turns off only that zone. To shut down the whole system, press the **System off** button.
+
+### Automatic heat source (Bluetooth)
+
+Zones with both a furnace and a heat pump get an **Auto heat source** switch and a **Heat pump cutoff** setting. With the switch on, a zone in Heat (or Auto) uses the heat pump while it's warmer outside than the cutoff and switches to the furnace at or below it.
+
+- It goes back to the heat pump only once it's **3°F above** the cutoff, and waits at least **15 minutes** between switches, so it doesn't flip back and forth around the cutoff.
+- Outdoor temperature comes from the thermostat's outdoor sensor, or the weather temperature it reports. If there's no reading for 10 minutes, it uses the **furnace**.
+- Picking a heat source by hand (the Heat source select or the card's preset) turns the switch off for that zone.
+- The switch's `decision` attribute shows what it chose and why.
+
+This replaces the "Equipment Mode" select from 1.4.0: Auto Heat Pump vs Auto Gas is now chosen with the Heat source select while the zone is in Auto.
 
 ### Setpoint limits
 

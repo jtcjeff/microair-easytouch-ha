@@ -66,7 +66,10 @@ class ProtocolFixtureTests(unittest.TestCase):
 
     def test_equipment_mode_labels_and_ble_platform(self):
         const = load_const()
-        self.assertEqual(const.PLATFORMS_BLE, ["climate", "sensor", "button", "select"])
+        self.assertEqual(
+            const.PLATFORMS_BLE,
+            ["climate", "sensor", "button", "select", "switch", "number"],
+        )
         self.assertEqual(
             const.BLE_EQUIPMENT_MODE_LABELS,
             {
