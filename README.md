@@ -87,7 +87,7 @@ For each zone the integration creates:
 |---|---|---|
 | Zone N Thermostat | `climate` | Full HVAC control — mode, fan speed, setpoint |
 | Zone N Temperature | `sensor` | Current temperature reading |
-| Zone N Reported Operating State | `sensor` | Reported BLE operating code as a state, recorded in History and Logbook |
+| Zone N Reported Operating State | `sensor` | Reported BLE operating code as a state, recorded in History |
 | Zone N Heat source | `select` | Which heat source "Heat" uses — Furnace, Heat pump / heat strip, … (only what that zone's equipment reports) *(Bluetooth only)* |
 | Zone N Equipment Mode | `select` | Direct Bluetooth equipment mode selection, including Fan Only and Auto Heat Pump |
 | Reboot | `button` | Restart the thermostat *(Bluetooth only)* |

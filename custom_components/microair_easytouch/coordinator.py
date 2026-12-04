@@ -730,7 +730,14 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
         return result
 
     def _log_ble_poll(self, outcome: str, result: ZoneData) -> None:
-        """Publish raw and parsed data for each poll as a Logbook entry."""
+        """Publish raw and parsed data for each poll as a Logbook entry.
+
+        Only while debug logging is on for this integration: a poll runs every
+        30 seconds, and a full dump each time would flood the Logbook and the
+        recorder database.
+        """
+        if not _LOGGER.isEnabledFor(logging.DEBUG):
+            return
         from homeassistant.helpers import entity_registry
 
         registry = entity_registry.async_get(self.hass)
@@ -1014,7 +1021,9 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
             return False
 
     def _log_ble_command(self, command: dict[str, Any], outcome: str) -> None:
-        """Audit outgoing BLE commands separately from status polls."""
+        """Audit outgoing BLE commands separately from status polls (debug only)."""
+        if not _LOGGER.isEnabledFor(logging.DEBUG):
+            return
         try:
             from homeassistant.helpers import entity_registry
 
@@ -1096,8 +1105,10 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
                 power = status.get("PWR")
                 if power == "On":
                     zd.system_power = True
-                elif power == "Off" or 7 in param:
+                elif power == "Off":
                     zd.system_power = False
+                # Don't infer power from PRM: PRM[2] is the outdoor weather
+                # temperature, so a 7°F day would read as "system off".
 
                 mode_num = _int_or(_safe(info, BLE_IDX_MODE_NUM), 0)
                 zd.mode_num = mode_num
@@ -1164,7 +1175,7 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
                     f"Unknown (code {cur_num})"
                 )
 
-                if zd.hvac_mode == HVACMode.OFF or 7 in param:
+                if zd.hvac_mode == HVACMode.OFF:
                     zd.hvac_action = HVACAction.OFF
                 elif cur_str in ("cool", "cool_on"):
                     zd.hvac_action = HVACAction.COOLING

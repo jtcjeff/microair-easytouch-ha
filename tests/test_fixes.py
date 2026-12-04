@@ -50,10 +50,39 @@ async def test_ble_short_zone_is_skipped(hass):
     assert 0 in data and 1 not in data
 
 
-async def test_ble_prm7_still_means_off(hass):
+async def test_ble_7f_outside_does_not_turn_zones_off(hass):
+    """PRM[2] is the outdoor weather temp; a 7 there must not mean "off"."""
     c = ble(hass)
-    data = c._parse_all_zones({"Z_sts": {"0": zone_info()}, "PRM": [7]})
-    assert data[0].hvac_action.value == "off"
+    data = c._parse_all_zones({"Z_sts": {"0": zone_info()}, "PRM": [0, 15, 7, 80]})
+    assert data[0].hvac_mode.value != "off"
+    assert data[0].system_power is None
+
+
+async def test_ble_pwr_off_means_off(hass):
+    c = ble(hass)
+    data = c._parse_all_zones({"Z_sts": {"0": zone_info()}, "PRM": [0, 15, 7, 80], "PWR": "Off"})
+    assert data[0].hvac_mode.value == "off" and data[0].system_power is False
+
+
+async def test_logbook_only_with_debug_logging(hass):
+    import logging
+    from custom_components.microair_easytouch import coordinator as mod
+    c = ble(hass)
+    events = []
+    hass.bus.async_listen("logbook_entry", events.append)
+    cmd = {"Type": "Change", "Zone": 0, "Changes": {"zone": 0, "mode": 2}}
+    old = mod._LOGGER.level
+    try:
+        mod._LOGGER.setLevel(logging.INFO)
+        c._log_ble_poll("ok", {}); c._log_ble_command(cmd, "ok")
+        await hass.async_block_till_done()
+        assert events == []
+        mod._LOGGER.setLevel(logging.DEBUG)
+        c._log_ble_poll("ok", {}); c._log_ble_command(cmd, "ok")
+        await hass.async_block_till_done()
+        assert len(events) == 2
+    finally:
+        mod._LOGGER.setLevel(old)
 
 
 # ── BLE connection handling ─────────────────────────────────────────────────
