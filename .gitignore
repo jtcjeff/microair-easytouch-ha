@@ -6,3 +6,4 @@ __pycache__/
 .claude/
 HA_Install/
 .pytest_cache/
+Backups/

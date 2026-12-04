@@ -121,7 +121,7 @@ def test_climate_modes_follow_zone_config(hass):
     c.zone_configs[0] = parse_zone_config(0, {"CFG": {"MA": [1, 2], "SPL": [62, 85, 55, 80]}})
     e = MicroAirClimate(c, MagicMock(title="t"), "id", CONN_TYPE_BLE, 0)
     assert e.hvac_modes == [HVACMode.OFF, HVACMode.COOL, HVACMode.FAN_ONLY]
-    assert (e.min_temp, e.max_temp) == (55, 85)
+    assert (e.min_temp, e.max_temp) == (62, 85)  # cooling → cool limit
     e2 = MicroAirClimate(c, MagicMock(title="t"), "id", CONN_TYPE_BLE, 1)
     assert HVACMode.HEAT in e2.hvac_modes  # unknown config → full list
 
@@ -177,3 +177,39 @@ async def test_heat_source_preset_on_card(hass):
     # WiFi never has one
     w = MicroAirClimate(MagicMock(data={}), MagicMock(title="t"), "ip", "wifi", 0)
     assert w.preset_modes is None
+
+
+# ── Setpoint limits ─────────────────────────────────────────────────────────
+
+async def test_heat_can_go_to_55_cool_stays_at_60(hass):
+    # zone 0 heating (furnace), zone 1 cooling, zone 2 off; no config read
+    c = ble(hass); with_status(c, 4, 2, 0)
+    heat, cool, off = (MicroAirClimate(c, MagicMock(title="t"), "id", CONN_TYPE_BLE, z) for z in range(3))
+    assert heat.min_temp == 55 and cool.min_temp == 60 and off.min_temp == 55
+    assert heat.max_temp == 90
+    await heat.async_set_temperature(temperature=55)
+    assert sent(c) == {"zone": 0, "heat_sp": 55}
+
+
+def test_auto_low_setpoint_can_go_to_55(hass):
+    c = ble(hass); with_status(c, 11, 0, 0)
+    e = MicroAirClimate(c, MagicMock(title="t"), "id", CONN_TYPE_BLE, 0)
+    assert e.min_temp == 55
+
+
+def test_thermostat_limits_win_when_reported(hass):
+    c = ble(hass); with_status(c, 4, 2, 2)
+    for z in (0, 1):
+        c.zone_configs[z] = parse_zone_config(z, {"CFG": {"MA": [2, 4], "SPL": [62, 85, 50, 80]}})
+    heat = MicroAirClimate(c, MagicMock(title="t"), "id", CONN_TYPE_BLE, 0)
+    cool = MicroAirClimate(c, MagicMock(title="t"), "id", CONN_TYPE_BLE, 1)
+    assert heat.min_temp == 50 and cool.min_temp == 62
+
+
+def test_wifi_heat_min_is_55(hass):
+    from custom_components.microair_easytouch.coordinator import MicroAirData
+    zd = MicroAirData(); zd.hvac_mode = HVACMode.HEAT
+    w = MicroAirClimate(MagicMock(data={0: zd}), MagicMock(title="t"), "ip", "wifi", 0)
+    assert w.min_temp == 55
+    zd.hvac_mode = HVACMode.COOL
+    assert w.min_temp == 60
