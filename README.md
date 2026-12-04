@@ -104,6 +104,7 @@ Zones with both a furnace and a heat pump get an **Auto heat source** switch and
 
 - It goes back to the heat pump only once it's **3°F above** the cutoff, and waits at least **15 minutes** between switches, so it doesn't flip back and forth around the cutoff.
 - Outdoor temperature comes from the thermostat's outdoor sensor, or the weather temperature it reports. If there's no reading for 10 minutes, it uses the **furnace**.
+- It can also be turned on from the thermostat card: pick **Auto (outdoor temp)** in the Preset list. The cutoff stays on the device page.
 - Picking a heat source by hand (the Heat source select or the card's preset) turns the switch off for that zone.
 - The switch's `decision` attribute shows what it chose and why.
 
