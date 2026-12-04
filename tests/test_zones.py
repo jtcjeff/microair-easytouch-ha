@@ -11,7 +11,10 @@ from custom_components.microair_easytouch.const import CONN_TYPE_BLE
 from custom_components.microair_easytouch.coordinator import (
     MicroAirBLECoordinator, parse_zone_config,
 )
-from custom_components.microair_easytouch.select import MicroAirHeatSourceSelect
+from custom_components.microair_easytouch.select import (
+    MicroAirEquipmentSelect,
+    MicroAirHeatSourceSelect,
+)
 
 
 def info(mode, cur=0, heat_sp=70):
@@ -106,6 +109,69 @@ async def test_heat_defaults_to_furnace_without_config(hass):
     c = ble(hass); with_status(c, 0, 0, 0)
     await c.async_set_hvac_mode(HVACMode.HEAT, zone=0)
     assert sent(c)["mode"] == 4
+
+
+async def test_350_sparse_zones_keep_heat_cool_and_independent_commands(hass):
+    c = ble(hass, zones=2)
+    c.model_number = "350"
+    c.data = c._parse_all_zones({
+        "PWR": "On",
+        "Z_sts": {"0": info(10, cur=37), "2": info(10, cur=32)},
+        "PRM": [],
+    })
+    assert set(c.data) == {0, 2}
+    assert c.data[0].hvac_mode == HVACMode.HEAT_COOL
+    assert c.data[2].operating_state == "Standby"
+    assert c.data[2].hvac_action.value == "idle"
+
+    e = MicroAirClimate(c, MagicMock(title="t"), "id", CONN_TYPE_BLE, 2)
+    assert HVACMode.HEAT_COOL in e.hvac_modes
+    assert HVACMode.DRY not in e.hvac_modes
+    await c.async_set_hvac_mode(HVACMode.HEAT_COOL, zone=2)
+    assert sent(c) == {"zone": 2, "mode": 10}
+
+    equipment = MicroAirEquipmentSelect(c, MagicMock(title="t"), "AA:BB", 2)
+    assert equipment.current_option == "Auto Heat Pump"
+    assert "Fan Only" in equipment.options
+    await equipment.async_select_option("Fan Only")
+    assert sent(c) == {"zone": 2, "mode": 1}
+
+
+async def test_350_config_requests_sparse_physical_zones(hass):
+    c = ble(hass, zones=2)
+    c.model_number = "350"
+    c._last_poll_zones = c._parse_all_zones({
+        "Z_sts": {"0": info(10), "2": info(10)}, "PRM": [],
+    })
+    c._request = AsyncMock(return_value={"CFG": {"MA": [2, 4, 10]}})
+    await c._load_zone_configs(MagicMock())
+    assert [call.args[1]["Zone"] for call in c._request.await_args_list] == [0, 2]
+
+
+async def test_350_code_60_heats_and_code_48_is_standby(hass):
+    c = ble(hass, zones=2)
+    c.model_number = "350"
+    c.data = c._parse_all_zones({
+        "Z_sts": {"0": info(10, cur=60), "2": info(10, cur=48)},
+        "PRM": [0, 13, 38, 78],
+    })
+    assert c.data[0].operating_state == "Heat (code 60)"
+    assert c.data[0].hvac_action.value == "heating"
+    assert c.data[2].operating_state == "Standby"
+    assert c.data[2].hvac_action.value == "idle"
+
+
+async def test_350_separates_zone_outdoor_sensor_from_cloud_weather(hass):
+    c = ble(hass, zones=2)
+    c.model_number = "350"
+    zone_1, zone_3 = info(10, cur=60), info(10, cur=32)
+    zone_1[13], zone_3[13] = 31, 32
+    parsed = c._parse_all_zones({
+        "Z_sts": {"0": zone_1, "2": zone_3},
+        "PRM": [0, 13, 38, 78],
+    })
+    assert (parsed[0].outside_temp, parsed[2].outside_temp) == (31, 32)
+    assert (parsed[0].weather_temp, parsed[2].weather_temp) == (38, 38)
 
 
 async def test_mode7_reads_as_heat(hass):

@@ -21,6 +21,7 @@ from .const import (
     CONF_CONNECTION_TYPE,
     CONF_IP_ADDRESS,
     CONF_MAC_ADDRESS,
+    CONN_TYPE_BLE,
     CONN_TYPE_WIFI,
     DOMAIN,
 )
@@ -42,6 +43,30 @@ SENSOR_DESCRIPTIONS: tuple[MicroAirSensorDescription, ...] = (
         icon="mdi:thermometer",
         value_fn=lambda d: d.current_temp,
     ),
+    MicroAirSensorDescription(
+        key="operating_state",
+        name="Reported Operating State",
+        icon="mdi:hvac",
+        value_fn=lambda d: d.operating_state,
+    ),
+    MicroAirSensorDescription(
+        key="outside_temperature",
+        name="Outside Temperature",
+        device_class=SensorDeviceClass.TEMPERATURE,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfTemperature.FAHRENHEIT,
+        icon="mdi:weather-partly-cloudy",
+        value_fn=lambda d: d.outside_temp,
+    ),
+    MicroAirSensorDescription(
+        key="weather_temperature",
+        name="Current Weather Temperature",
+        device_class=SensorDeviceClass.TEMPERATURE,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfTemperature.FAHRENHEIT,
+        icon="mdi:weather-partly-cloudy",
+        value_fn=lambda d: d.weather_temp,
+    ),
 )
 
 
@@ -61,10 +86,17 @@ async def async_setup_entry(
         else entry.data.get(CONF_MAC_ADDRESS)
     )
 
+    # Preserve sparse physical zone IDs returned by the thermostat.
+    zones = sorted((coordinator.data or {}).keys()) or list(range(zone_count))
+    descriptions = (
+        SENSOR_DESCRIPTIONS
+        if conn_type == CONN_TYPE_BLE
+        else (SENSOR_DESCRIPTIONS[0],)
+    )
     entities = [
         MicroAirSensor(coordinator, entry, device_id, description, zone)
-        for zone in range(zone_count)
-        for description in SENSOR_DESCRIPTIONS
+        for zone in zones
+        for description in descriptions
     ]
     async_add_entities(entities)
 
@@ -102,9 +134,16 @@ class MicroAirSensor(CoordinatorEntity, SensorEntity):
         return self.coordinator.data.get(self._zone)
 
     @property
-    def native_value(self) -> float | None:
+    def native_value(self) -> float | str | None:
         zd = self._zone_data
         return self.entity_description.value_fn(zd) if zd else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        zd = self._zone_data
+        if self.entity_description.key == "operating_state" and zd:
+            return {"current_mode_number": zd.current_mode_number}
+        return {}
 
     @property
     def available(self) -> bool:

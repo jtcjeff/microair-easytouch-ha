@@ -17,6 +17,7 @@ from homeassistant.components.climate import HVACAction, HVACMode
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import update_coordinator
 
+from .ble_logbook import format_ble_poll
 from .const import (
     BLE_AUTO_MODE_NUMS,
     BLE_FAN_MODE_DEVICE_TO_HA,
@@ -30,6 +31,8 @@ from .const import (
     BLE_READ_TIMEOUT,
     BLE_STATUS_ONLY_UUID,
     BLE_UPDATE_INTERVAL,
+    ble_model_from_serial,
+    ble_mode_to_ha,
     DEFAULT_ZONE_COUNT,
     DOMAIN,
     SETPOINT_DEBOUNCE_SECONDS,
@@ -82,15 +85,24 @@ class MicroAirData:
     zone: int = 0
 
     hvac_mode: HVACMode = HVACMode.OFF
-    hvac_action: HVACAction = HVACAction.OFF
+    hvac_action: HVACAction | None = HVACAction.OFF
 
     current_temp: float | None = None
+    outside_temp: float | None = None
+    weather_temp: float | None = None
+    system_power: bool | None = None
     setpoint: float | None = None          # heat/cool/dry setpoint
     setpoint_high: float | None = None     # auto-mode cool setpoint
     setpoint_low: float | None = None      # auto-mode heat setpoint
 
     fan_mode: str = "auto"
-    fan_state: str = "off"
+    fan_state: str = "unknown"
+    operating_state: str = "unknown"
+    current_mode_number: int | None = None
+
+    # EasyTouch equipment source.  This is intentionally separate from the
+    # generic HA HVAC mode because both Gas and Heat Pump report as "heat".
+    equipment_mode: str | None = None
 
     humidity: float | None = None
     line_voltage: float | None = None
@@ -99,7 +111,8 @@ class MicroAirData:
     network_id: str = ""
 
     available_fan_modes: list[str] = field(default_factory=lambda: [
-        "off", "low", "medium", "high", "auto",
+        "off", "low", "medium", "high",
+        "cycled_low", "cycled_medium", "cycled_high", "auto",
     ])
 
     # BLE only — the raw device mode number (e.g. 4 = furnace, 7 = electric heat)
@@ -509,6 +522,9 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
         self._connect_lock = asyncio.Lock()  # serialise (re)connection attempts
         self._ble_op_lock = asyncio.Lock()   # serialise reads/writes on the connection
         self._authenticated = False
+        self.model_number: str | None = None
+        self._last_ble_trace: dict[str, Any] = {}
+        self._last_poll_zones: ZoneData = {}
 
         # Per-zone equipment config (from "Get Config"), fetched once
         self.zone_configs: dict[int, ZoneConfig] = {}
@@ -665,6 +681,27 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
 
     async def _async_update_data(self) -> ZoneData:
         """Poll the device using the persistent BLE connection."""
+        self._last_ble_trace = {
+            "bb01_raw": None, "bb01_hex": None,
+            "ff01_raw": None, "ff01_hex": None,
+            "config_responses": [],
+        }
+        result: ZoneData = {}
+        outcome = "ok"
+        try:
+            return await self._update_ble_data(result)
+        except Exception as exc:
+            outcome = f"error: {exc}"
+            raise
+        finally:
+            try:
+                self._log_ble_poll(outcome, self._last_poll_zones)
+            except Exception:
+                _LOGGER.exception("Could not record BLE poll in Logbook")
+
+    async def _update_ble_data(self, result: ZoneData) -> ZoneData:
+        """Perform one BLE update and retain its parsed data for the logbook."""
+        self._last_poll_zones = result
         client = await self._ensure_connected()
         if client is None:
             raise update_coordinator.UpdateFailed(
@@ -677,6 +714,7 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
                 self._authenticated = True
 
             result = await self._poll_device(client)
+            self._last_poll_zones = result
             if result:
                 try:
                     await self._load_zone_configs(client)
@@ -691,6 +729,34 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
             )
         return result
 
+    def _log_ble_poll(self, outcome: str, result: ZoneData) -> None:
+        """Publish raw and parsed data for each poll as a Logbook entry.
+
+        Only while debug logging is on for this integration: a poll runs every
+        30 seconds, and a full dump each time would flood the Logbook and the
+        recorder database.
+        """
+        if not _LOGGER.isEnabledFor(logging.DEBUG):
+            return
+        from homeassistant.helpers import entity_registry
+
+        registry = entity_registry.async_get(self.hass)
+        zones = sorted(result or self.data or {0: None})
+        entity_id = next((
+            found for zone in zones
+            if (found := registry.async_get_entity_id(
+                "climate", DOMAIN, f"{DOMAIN}_{self._mac}_zone{zone}_climate"
+            ))
+        ), None)
+        event = {
+            "name": f"{self.name} BLE poll",
+            "message": format_ble_poll(outcome, self._mac, self._last_ble_trace, result),
+            "domain": "climate" if entity_id else DOMAIN,
+        }
+        if entity_id:
+            event["entity_id"] = entity_id
+        self.hass.bus.async_fire("logbook_entry", event)
+
     # ── BLE communication ────────────────────────────────────────────────────
 
     async def _poll_device(self, client: Any) -> ZoneData:
@@ -700,10 +766,12 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
         sending a Get Status command via EE01 and reading the response from FF01.
         """
         # ── Try BB01 (statusOnly) — direct read, no command needed ───────────
-        raw_status = await self._read_status_only(client)
-        if raw_status is not None:
-            _LOGGER.debug("BB01 status: %s", raw_status)
-            return self._parse_all_zones(raw_status)
+        bb01_status = await self._read_status_only(client)
+        if bb01_status is not None:
+            self.model_number = ble_model_from_serial(bb01_status.get("SN"))
+        if bb01_status is not None and "Z_sts" in bb01_status:
+            _LOGGER.debug("BB01 status: %s", bb01_status)
+            return self._parse_all_zones(bb01_status)
 
         # ── Fall back: Get Status via EE01 / FF01 ────────────────────────────
         command: dict[str, Any] = {"Type": "Get Status", "Zone": 0, "TM": int(time.time())}
@@ -712,6 +780,11 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
         raw_status = await self._request(client, command)
         if raw_status is None:
             return {}
+
+        self.model_number = ble_model_from_serial(raw_status.get("SN")) or self.model_number
+        # FF01 omits the global PWR field on the captured 350 firmware.
+        if bb01_status and "PWR" in bb01_status:
+            raw_status["PWR"] = bb01_status["PWR"]
 
         _LOGGER.debug("FF01 status: %s", raw_status)
         return self._parse_all_zones(raw_status)
@@ -724,12 +797,11 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
         from the reply. Best-effort: on failure we keep the default modes and
         try again on the next poll, up to 3 times.
         """
-        if self._config_attempts >= 3 or all(
-            z in self.zone_configs for z in range(self._zone_count)
-        ):
+        zones = sorted(self._last_poll_zones or self.data or range(self._zone_count))
+        if self._config_attempts >= 3 or all(z in self.zone_configs for z in zones):
             return
         self._config_attempts += 1
-        for zone in range(self._zone_count):
+        for zone in zones:
             if zone in self.zone_configs:
                 continue
             reply = await self._request(client, {"Type": "Get Config", "Zone": zone})
@@ -796,14 +868,14 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
             )
             if not raw:
                 return None
+            self._last_ble_trace["bb01_hex"] = bytes(raw).hex()
             text = bytes(raw).decode("utf-8", errors="replace").strip()
+            self._last_ble_trace["bb01_raw"] = text
             _LOGGER.debug("BB01 raw: %r", text)
             parsed = json.loads(text)
-            # Only use this response if it contains zone status data
-            if "Z_sts" in parsed:
-                return parsed
-            _LOGGER.debug("BB01 response has no Z_sts — falling back to Get Status")
-            return None
+            if "Z_sts" not in parsed:
+                _LOGGER.debug("BB01 response has no Z_sts — falling back to Get Status")
+            return parsed
         except (asyncio.TimeoutError, json.JSONDecodeError):
             return None
         except Exception as exc:
@@ -857,7 +929,10 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
     ) -> dict[str, Any] | None:
         """Send one JSON command and return the parsed JSON response."""
         cmd_bytes = json.dumps(command).encode("utf-8")
-        _LOGGER.debug("→ %s", command)
+        _LOGGER.debug(
+            "→ %s",
+            {key: value for key, value in command.items() if key != "EM"},
+        )
 
         try:
             await asyncio.wait_for(
@@ -898,7 +973,15 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
         if not chunks:
             return None
 
-        text = b"".join(chunks).decode("utf-8", errors="replace").strip()
+        response_bytes = b"".join(chunks)
+        text = response_bytes.decode("utf-8", errors="replace").strip()
+        if command.get("Type") == "Get Config":
+            self._last_ble_trace.setdefault("config_responses", []).append(
+                {"raw": text, "hex": response_bytes.hex()}
+            )
+        elif command.get("Type") == "Get Status":
+            self._last_ble_trace["ff01_hex"] = response_bytes.hex()
+            self._last_ble_trace["ff01_raw"] = text
         _LOGGER.debug("← %r", text)
         try:
             return json.loads(text)
@@ -911,6 +994,7 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
         client = await self._ensure_connected()
         if client is None:
             _LOGGER.error("Cannot send command — BLE device %s not connected", self._mac)
+            self._log_ble_command(command, "not sent: BLE unavailable")
             return False
 
         try:
@@ -924,6 +1008,7 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
                     client.write_gatt_char(BLE_JSON_CMD_UUID, cmd_bytes, response=True),
                     timeout=BLE_READ_TIMEOUT,
                 )
+            self._log_ble_command(command, "write accepted")
             return True
         except Exception as exc:
             if "InProgress" in str(exc) or "in progress" in str(exc).lower():
@@ -932,19 +1017,55 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
                 _LOGGER.error("BLE command error: %s", exc)
                 # Force reconnect on next operation
                 await self._reset_connection()
+            self._log_ble_command(command, f"write failed: {exc}")
             return False
+
+    def _log_ble_command(self, command: dict[str, Any], outcome: str) -> None:
+        """Audit outgoing BLE commands separately from status polls (debug only)."""
+        if not _LOGGER.isEnabledFor(logging.DEBUG):
+            return
+        try:
+            from homeassistant.helpers import entity_registry
+
+            zone = int(command.get("Zone", 0))
+            entity_id = entity_registry.async_get(self.hass).async_get_entity_id(
+                "climate", DOMAIN, f"{DOMAIN}_{self._mac}_zone{zone}_climate"
+            )
+            changes = command.get("Changes", {})
+            detail = "; ".join(f"{key}={value}" for key, value in changes.items())
+            event = {
+                "name": f"{self.name} BLE command",
+                "message": (
+                    f"Zone {zone + 1} | Type: {command.get('Type')} | "
+                    f"Changes: {detail or 'none'} | Result: {outcome}"
+                ),
+                "domain": "climate" if entity_id else DOMAIN,
+            }
+            if entity_id:
+                event["entity_id"] = entity_id
+            self.hass.bus.async_fire("logbook_entry", event)
+        except Exception:
+            _LOGGER.exception("Could not record BLE command in Logbook")
 
     # ── State parsing ────────────────────────────────────────────────────────
 
     def _parse_all_zones(self, status: dict[str, Any]) -> ZoneData:
-        """Parse the Z_sts dict — keys are zone index strings "0", "1", "2"."""
+        """Parse every physical zone returned by Z_sts.
+
+        The configured zone count is a setup hint, not necessarily a contiguous
+        range of protocol IDs. Some EasyTouch systems expose physical zones 1
+        and 3 as protocol keys 0 and 2, with no protocol key 1.
+        """
         from .const import (
             BLE_IDX_AUTO_COOL_SP, BLE_IDX_AUTO_HEAT_SP,
             BLE_IDX_AUTO_FAN_MODE, BLE_IDX_COOL_FAN_MODE,
             BLE_IDX_COOL_SP, BLE_IDX_CURRENT_MODE, BLE_IDX_DRY_SP,
             BLE_IDX_FAN_ONLY_MODE, BLE_IDX_HEAT_FAN_MODE,
             BLE_IDX_HEAT_SP, BLE_IDX_MODE_NUM, BLE_IDX_TEMPERATURE,
-            BLE_CURRENT_MODE_MAP, BLE_MODE_NUM_TO_HA,
+            BLE_IDX_OUTSIDE_TEMP, BLE_IDX_PRM_WEATHER_TEMP,
+            BLE_CURRENT_MODE_MAP, BLE_EQUIPMENT_MODE_NUM_TO_NAME,
+            BLE_FAN_MODE_FAN_ONLY_DEVICE_TO_HA,
+            BLE_FAN_MODE_STANDARD_DEVICE_TO_HA,
         )
 
         z_sts: dict[str, list] = status.get("Z_sts", {})
@@ -957,9 +1078,6 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
             except ValueError:
                 continue
 
-            if zone >= self._zone_count:
-                continue
-
             if not isinstance(info, list) or len(info) < BLE_MIN_ZONE_FIELDS:
                 # Don't report made-up defaults (mode "off", fan "auto") for a
                 # zone we didn't get real data for — leave it unavailable.
@@ -970,17 +1088,41 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
                 continue
 
             zd = MicroAirData(zone=zone, available_fan_modes=list(BLE_FAN_MODES_STANDARD))
+            if self.model_number == "350":
+                zd.available_fan_modes = list(BLE_FAN_MODE_DEVICE_TO_HA.values())
 
             try:
                 zd.current_temp = _safe(info, BLE_IDX_TEMPERATURE)
+                # The zone array reports its own outdoor sensor. PRM[2]
+                # instead follows the shared current-weather temperature.
+                zd.outside_temp = (
+                    _safe(info, BLE_IDX_OUTSIDE_TEMP)
+                    if self.model_number == "350"
+                    else _safe(param, BLE_IDX_PRM_WEATHER_TEMP)
+                )
+                zd.weather_temp = _safe(param, BLE_IDX_PRM_WEATHER_TEMP)
+
+                power = status.get("PWR")
+                if power == "On":
+                    zd.system_power = True
+                elif power == "Off":
+                    zd.system_power = False
+                # Don't infer power from PRM: PRM[2] is the outdoor weather
+                # temperature, so a 7°F day would read as "system off".
 
                 mode_num = _int_or(_safe(info, BLE_IDX_MODE_NUM), 0)
                 zd.mode_num = mode_num
-                ha_mode_str = BLE_MODE_NUM_TO_HA.get(mode_num, "off")
+                zd.equipment_mode = BLE_EQUIPMENT_MODE_NUM_TO_NAME.get(mode_num)
+                ha_mode_str = ble_mode_to_ha(mode_num, self.model_number)
                 try:
-                    zd.hvac_mode = HVACMode(ha_mode_str)
+                    parsed_hvac_mode = HVACMode(ha_mode_str)
                 except ValueError:
-                    zd.hvac_mode = HVACMode.OFF
+                    parsed_hvac_mode = HVACMode.OFF
+                zd.hvac_mode = (
+                    HVACMode.OFF
+                    if zd.system_power is False
+                    else parsed_hvac_mode
+                )
 
                 # Setpoints
                 zd.setpoint_low  = _safe(info, BLE_IDX_AUTO_HEAT_SP)
@@ -991,7 +1133,7 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
                     zd.setpoint = _safe(info, BLE_IDX_HEAT_SP)
                 elif zd.hvac_mode == HVACMode.DRY:
                     zd.setpoint = _safe(info, BLE_IDX_DRY_SP)
-                elif zd.hvac_mode == HVACMode.AUTO:
+                elif zd.hvac_mode in (HVACMode.AUTO, HVACMode.HEAT_COOL):
                     zd.setpoint = None  # use high/low range
                 else:
                     zd.setpoint = _safe(info, BLE_IDX_COOL_SP)
@@ -999,20 +1141,41 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
                 # Fan mode
                 if zd.hvac_mode == HVACMode.FAN_ONLY:
                     fan_num = _int_or(_safe(info, BLE_IDX_FAN_ONLY_MODE), 0)
-                    zd.available_fan_modes = ["off", "low", "high"]
+                    if self.model_number == "350":
+                        zd.available_fan_modes = ["off", "low", "medium", "high"]
+                        zd.fan_mode = BLE_FAN_MODE_FAN_ONLY_DEVICE_TO_HA.get(fan_num, "off")
+                    else:
+                        zd.available_fan_modes = ["off", "low", "high"]
+                        zd.fan_mode = BLE_FAN_MODE_STANDARD_DEVICE_TO_HA.get(fan_num, "off")
                 elif zd.hvac_mode == HVACMode.COOL:
                     fan_num = _int_or(_safe(info, BLE_IDX_COOL_FAN_MODE), 128)
+                elif mode_num == 5 and self.model_number == "350":
+                    # Heat Pump mode stores its active fan setting in the
+                    # auto-fan field, unlike Gas/Furnace heat mode.
+                    fan_num = _int_or(_safe(info, BLE_IDX_AUTO_FAN_MODE), 128)
                 elif zd.hvac_mode == HVACMode.HEAT:
                     fan_num = _int_or(_safe(info, BLE_IDX_HEAT_FAN_MODE), 128)
                 else:
                     fan_num = _int_or(_safe(info, BLE_IDX_AUTO_FAN_MODE), 128)
-                zd.fan_mode = BLE_FAN_MODE_DEVICE_TO_HA.get(fan_num, "auto")
+                if zd.hvac_mode != HVACMode.FAN_ONLY:
+                    fan_map = (
+                        BLE_FAN_MODE_DEVICE_TO_HA if self.model_number == "350"
+                        else BLE_FAN_MODE_STANDARD_DEVICE_TO_HA
+                    )
+                    zd.fan_mode = fan_map.get(fan_num, "auto")
 
                 # HVAC action from current_mode_num
                 cur_num = _int_or(_safe(info, BLE_IDX_CURRENT_MODE), 0)
-                cur_str = BLE_CURRENT_MODE_MAP.get(cur_num, "off")
+                zd.current_mode_number = cur_num
+                cur_str = BLE_CURRENT_MODE_MAP.get(cur_num)
+                zd.operating_state = (
+                    "Heat (code 60)" if cur_num == 60 else
+                    "Standby" if cur_str == "off" else
+                    cur_str.replace("_", " ").title() if cur_str else
+                    f"Unknown (code {cur_num})"
+                )
 
-                if zd.hvac_mode == HVACMode.OFF or 7 in param:
+                if zd.hvac_mode == HVACMode.OFF:
                     zd.hvac_action = HVACAction.OFF
                 elif cur_str in ("cool", "cool_on"):
                     zd.hvac_action = HVACAction.COOLING
@@ -1029,8 +1192,11 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
                         zd.hvac_action = HVACAction.HEATING
                     else:
                         zd.hvac_action = HVACAction.IDLE
-                else:
+                elif cur_str in ("off", "cycle_delay"):
                     zd.hvac_action = HVACAction.IDLE
+                else:
+                    zd.hvac_action = None
+                zd.fan_state = "on" if zd.hvac_action == HVACAction.FAN else "unknown"
 
             except Exception as exc:
                 _LOGGER.error("Zone %s parse error: %s  info=%r", zone_key, exc, info)
@@ -1063,12 +1229,22 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
                 if device_mode is None:
                     _LOGGER.warning("Zone %d has no heat source configured", zone + 1)
                     return
+            elif self.model_number == "350" and hvac_mode == HVACMode.HEAT_COOL:
+                device_mode = 10  # captured as Cool/Heat Pump on this model
+            elif self.model_number == "350" and hvac_mode == HVACMode.AUTO:
+                device_mode = 11  # captured as Auto Gas on this model
             elif hvac_mode in (HVACMode.AUTO, HVACMode.HEAT_COOL):
                 device_mode = self.auto_mode_for(zone)
             else:
                 device_mode = BLE_HVAC_HA_TO_DEVICE.get(hvac_mode.value, 0)
-            # power:1 makes sure the system is on so the zone can actually run
-            changes = {"zone": zone, "power": 1, "mode": device_mode}
+            changes = {"zone": zone, "mode": device_mode}
+            zone_data = (self.data or {}).get(zone)
+            # `power` is system-wide. The 350 needs it only when BB01 explicitly
+            # reports global Off; preserve the older default for other models.
+            if self.model_number != "350" or (
+                zone_data is not None and zone_data.system_power is False
+            ):
+                changes["power"] = 1
 
         command = {"Type": "Change", "Zone": zone, "Changes": changes}
         if await self._send_command(command):
@@ -1079,10 +1255,13 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
         self.heat_mode_preference[zone] = heat_mode
         zd = (self.data or {}).get(zone)
         if zd and zd.hvac_mode == HVACMode.HEAT and zd.mode_num != heat_mode:
+            changes = {"zone": zone, "mode": heat_mode}
+            if self.model_number != "350" or zd.system_power is False:
+                changes["power"] = 1
             command = {
                 "Type": "Change",
                 "Zone": zone,
-                "Changes": {"zone": zone, "power": 1, "mode": heat_mode},
+                "Changes": changes,
             }
             if await self._send_command(command):
                 await self.async_request_refresh()
@@ -1096,6 +1275,28 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
             "Zone": 0,
             "Changes": {"zone": 0, "power": 1 if on else 0},
         }
+        if await self._send_command(command):
+            await self.async_request_refresh()
+
+    async def async_set_equipment_mode(self, equipment_mode: str, zone: int = 0) -> None:
+        """Select Gas, Heat Pump, Auto Gas, or Auto HP for a BLE zone."""
+        from .const import BLE_EQUIPMENT_MODE_NAME_TO_DEVICE
+
+        device_mode = BLE_EQUIPMENT_MODE_NAME_TO_DEVICE.get(equipment_mode)
+        if device_mode is None:
+            _LOGGER.warning("Unknown equipment mode: %s", equipment_mode)
+            return
+        command = {
+            "Type": "Change",
+            "Zone": zone,
+            "Changes": {
+                "zone": zone,
+                "mode": device_mode,
+            },
+        }
+        zone_data = (self.data or {}).get(zone)
+        if device_mode != 0 and zone_data and zone_data.system_power is False:
+            command["Changes"]["power"] = 1
         if await self._send_command(command):
             await self.async_request_refresh()
 
@@ -1132,20 +1333,41 @@ class MicroAirBLECoordinator(update_coordinator.DataUpdateCoordinator[ZoneData])
     async def async_set_fan_mode(
         self, fan_mode: str, zone: int = 0, hvac_mode: HVACMode | None = None
     ) -> None:
-        from .const import BLE_FAN_MODES_FULL, BLE_FAN_MODES_FAN_ONLY
+        from .const import (
+            BLE_FAN_MODES_FULL, BLE_FAN_MODES_FAN_ONLY,
+            BLE_FAN_MODES_STANDARD_DEVICE, BLE_FAN_MODES_STANDARD_FAN_ONLY,
+        )
         zone_data = (self.data or {}).get(zone)
         current = hvac_mode or (zone_data.hvac_mode if zone_data else HVACMode.OFF)
 
         if current == HVACMode.FAN_ONLY:
-            fan_value = BLE_FAN_MODES_FAN_ONLY.get(fan_mode, 0)
+            fan_modes = (
+                BLE_FAN_MODES_FAN_ONLY if self.model_number == "350"
+                else BLE_FAN_MODES_STANDARD_FAN_ONLY
+            )
+            fan_value = fan_modes.get(fan_mode, 0)
             changes = {"zone": zone, "fanOnly": fan_value}
         else:
-            fan_value = BLE_FAN_MODES_FULL.get(fan_mode, 128)
-            fan_key = {
-                HVACMode.COOL: "coolFan",
-                HVACMode.HEAT: "heatFan",
-                HVACMode.AUTO: "autoFan",
-            }.get(current, "autoFan")
+            fan_modes = (
+                BLE_FAN_MODES_FULL if self.model_number == "350"
+                else BLE_FAN_MODES_STANDARD_DEVICE
+            )
+            fan_value = fan_modes.get(fan_mode, 128)
+            if (
+                current == HVACMode.HEAT
+                and zone_data
+                and zone_data.equipment_mode == "heat_pump"
+                and self.model_number == "350"
+            ):
+                # Heat Pump-only mode uses the autoFan field even though HA
+                # represents its HVAC mode as generic HEAT.
+                fan_key = "autoFan"
+            else:
+                fan_key = {
+                    HVACMode.COOL: "coolFan",
+                    HVACMode.HEAT: "heatFan",
+                    HVACMode.AUTO: "autoFan",
+                }.get(current, "autoFan")
             changes = {"zone": zone, fan_key: fan_value}
 
         command = {"Type": "Change", "Zone": zone, "Changes": changes}

@@ -25,6 +25,7 @@ from .const import (
     CONN_TYPE_BLE,
     CONN_TYPE_WIFI,
     DOMAIN,
+    ble_supported_hvac_modes,
     HEAT_SOURCE_BY_MODE,
     HEAT_SOURCE_LABELS,
     MODE_BY_HEAT_SOURCE,
@@ -63,9 +64,13 @@ async def async_setup_entry(
         else entry.data.get(CONF_MAC_ADDRESS)
     )
 
+    # BLE devices may expose sparse physical zone IDs (for example 0 and 2,
+    # which the thermostat displays as zones 1 and 3).  Use the IDs returned
+    # by the first status poll instead of manufacturing an unused middle zone.
+    zones = sorted((coordinator.data or {}).keys()) or list(range(zone_count))
     entities = [
         MicroAirClimate(coordinator, entry, device_id, conn_type, zone)
-        for zone in range(zone_count)
+        for zone in zones
     ]
     async_add_entities(entities)
 
@@ -74,18 +79,14 @@ class MicroAirClimate(CoordinatorEntity, ClimateEntity):
     """Climate entity for a single zone, backed by either coordinator."""
 
     _attr_has_entity_name = True
+    _attr_translation_key = "thermostat"
     _attr_temperature_unit = UnitOfTemperature.FAHRENHEIT
     _attr_target_temperature_step = TEMP_STEP
     _attr_min_temp = TEMP_MIN
     _attr_max_temp = TEMP_MAX
-
     _attr_hvac_modes = [
-        HVACMode.OFF,
-        HVACMode.COOL,
-        HVACMode.HEAT,
-        HVACMode.AUTO,
-        HVACMode.DRY,
-        HVACMode.FAN_ONLY,
+        HVACMode.OFF, HVACMode.COOL, HVACMode.HEAT,
+        HVACMode.AUTO, HVACMode.DRY, HVACMode.FAN_ONLY,
     ]
 
     def __init__(
@@ -146,18 +147,24 @@ class MicroAirClimate(CoordinatorEntity, ClimateEntity):
 
     @property
     def hvac_modes(self) -> list[HVACMode]:
-        """Only offer modes this zone's equipment supports (when known)."""
+        """Offer documented model modes that this zone's equipment supports."""
+        if self._conn_type == CONN_TYPE_WIFI:
+            return self._attr_hvac_modes
+        model = self.coordinator.model_number
+        supported = {HVACMode(mode) for mode in ble_supported_hvac_modes(model)}
         zc = self._ble_zone_config()
         if zc is None:
-            return self._attr_hvac_modes
+            return [HVACMode(mode) for mode in ble_supported_hvac_modes(model)]
         modes = [HVACMode.OFF]
         if 2 in zc.modes:
             modes.append(HVACMode.COOL)
         if zc.heat_modes:
             modes.append(HVACMode.HEAT)
-        if any(m in zc.modes for m in BLE_AUTO_MODE_NUMS):
+        if any(m in zc.modes for m in BLE_AUTO_MODE_NUMS if m != 10 or model != "350"):
             modes.append(HVACMode.AUTO)
-        if 6 in zc.modes:
+        if model == "350" and 10 in zc.modes:
+            modes.append(HVACMode.HEAT_COOL)
+        if 6 in zc.modes and HVACMode.DRY in supported:
             modes.append(HVACMode.DRY)
         if 1 in zc.modes:
             modes.append(HVACMode.FAN_ONLY)
@@ -303,10 +310,22 @@ class MicroAirClimate(CoordinatorEntity, ClimateEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        attrs: dict[str, Any] = {"zone": self._zone, "connection_type": self._conn_type}
+        attrs: dict[str, Any] = {
+            # The protocol uses zero-based IDs, while the thermostat/app show
+            # physical zones as 1-based numbers (this unit exposes zones 1 and 3).
+            "zone": self._zone + 1,
+            "protocol_zone": self._zone,
+            "connection_type": self._conn_type,
+        }
         zd = self._zone_data
         if zd:
+            if zd.system_power is not None:
+                attrs["system_power"] = zd.system_power
             attrs["fan_state"] = zd.fan_state
+            if zd.outside_temp is not None:
+                attrs["outside_temperature"] = zd.outside_temp
+            if zd.equipment_mode is not None:
+                attrs["equipment_mode"] = zd.equipment_mode
             if zd.line_voltage is not None:
                 attrs["line_voltage"] = zd.line_voltage
             if zd.mode_num is not None:
@@ -323,6 +342,8 @@ class MicroAirClimate(CoordinatorEntity, ClimateEntity):
     # ── Commands ─────────────────────────────────────────────────────────────
 
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
+        if hvac_mode not in self.hvac_modes:
+            raise ValueError(f"{hvac_mode} is not supported by this thermostat")
         await self.coordinator.async_set_hvac_mode(hvac_mode, zone=self._zone)
 
     async def async_turn_on(self) -> None:
