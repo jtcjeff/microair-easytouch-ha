@@ -11,10 +11,7 @@ from custom_components.microair_easytouch.const import CONN_TYPE_BLE
 from custom_components.microair_easytouch.coordinator import (
     MicroAirBLECoordinator, parse_zone_config,
 )
-from custom_components.microair_easytouch.select import (
-    MicroAirEquipmentSelect,
-    MicroAirHeatSourceSelect,
-)
+from custom_components.microair_easytouch.select import MicroAirHeatSourceSelect
 
 
 def info(mode, cur=0, heat_sp=70):
@@ -130,11 +127,12 @@ async def test_350_sparse_zones_keep_heat_cool_and_independent_commands(hass):
     await c.async_set_hvac_mode(HVACMode.HEAT_COOL, zone=2)
     assert sent(c) == {"zone": 2, "mode": 10}
 
-    equipment = MicroAirEquipmentSelect(c, MagicMock(title="t"), "AA:BB", 2)
-    assert equipment.current_option == "Auto Heat Pump"
-    assert "Fan Only" in equipment.options
-    await equipment.async_select_option("Fan Only")
-    assert sent(c) == {"zone": 2, "mode": 1}
+    # Auto Heat Pump / Auto Gas is now picked with the heat source select
+    c.data[2].mode_num = 10
+    source = MicroAirHeatSourceSelect(c, MagicMock(title="t"), "AA:BB", 2)
+    assert source.current_option == "Heat pump"
+    await source.async_select_option("Furnace")
+    assert sent(c) == {"zone": 2, "mode": 11}
 
 
 async def test_350_config_requests_sparse_physical_zones(hass):

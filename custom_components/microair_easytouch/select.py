@@ -12,13 +12,13 @@ from homeassistant.components.climate import HVACMode
 from homeassistant.components.select import SelectEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import (
-    BLE_EQUIPMENT_MODE_LABELS,
     CONF_MAC_ADDRESS,
     DOMAIN,
     HEAT_SOURCE_BY_MODE,
@@ -39,14 +39,20 @@ async def async_setup_entry(
     coordinator: MicroAirBLECoordinator = entry_data["coordinator"]
     mac = entry.data[CONF_MAC_ADDRESS]
     zones = sorted((coordinator.data or {}).keys()) or list(range(entry_data["zone_count"]))
-    async_add_entities([
-        entity
-        for zone in zones
-        for entity in (
-            MicroAirHeatSourceSelect(coordinator, entry, mac, zone),
-            MicroAirEquipmentSelect(coordinator, entry, mac, zone),
+
+    # The separate "Equipment Mode" select (1.4.0) is now part of the heat
+    # source select and the automatic heat source switch — drop its entities.
+    registry = er.async_get(hass)
+    for zone in range(max(zones, default=0) + 3):
+        old = registry.async_get_entity_id(
+            "select", DOMAIN, f"{DOMAIN}_{mac}_zone{zone}_equipment_mode"
         )
-    ])
+        if old:
+            registry.async_remove(old)
+
+    async_add_entities(
+        MicroAirHeatSourceSelect(coordinator, entry, mac, zone) for zone in zones
+    )
 
 
 class MicroAirHeatSourceSelect(CoordinatorEntity, SelectEntity, RestoreEntity):
@@ -91,7 +97,7 @@ class MicroAirHeatSourceSelect(CoordinatorEntity, SelectEntity, RestoreEntity):
 
     @property
     def current_option(self) -> str | None:
-        mode = self.coordinator.heat_mode_for(self._zone)
+        mode = self.coordinator.displayed_heat_mode(self._zone)
         if mode is None or mode not in HEAT_SOURCE_BY_MODE:
             return None
         return HEAT_SOURCE_LABELS[HEAT_SOURCE_BY_MODE[mode]]
@@ -120,46 +126,3 @@ class MicroAirHeatSourceSelect(CoordinatorEntity, SelectEntity, RestoreEntity):
         await self.coordinator.async_set_heat_source(
             self._zone, MODE_BY_HEAT_SOURCE[source]
         )
-
-
-class MicroAirEquipmentSelect(CoordinatorEntity, SelectEntity):
-    """Direct BLE equipment mode choice, separate from the Heat source preset."""
-
-    _attr_has_entity_name = True
-    _attr_name = "Equipment Mode"
-    _attr_icon = "mdi:hvac"
-    _attr_options = list(BLE_EQUIPMENT_MODE_LABELS.values())
-
-    def __init__(
-        self,
-        coordinator: MicroAirBLECoordinator,
-        entry: ConfigEntry,
-        mac: str,
-        zone: int,
-    ) -> None:
-        super().__init__(coordinator)
-        self._zone = zone
-        self._attr_unique_id = f"{DOMAIN}_{mac}_zone{zone}_equipment_mode"
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, mac)},
-            name=entry.title,
-            manufacturer="Micro-Air",
-            model="EasyTouch RV Thermostat",
-        )
-
-    @property
-    def available(self) -> bool:
-        return super().available and (self.coordinator.data or {}).get(self._zone) is not None
-
-    @property
-    def current_option(self) -> str | None:
-        zd = (self.coordinator.data or {}).get(self._zone)
-        return BLE_EQUIPMENT_MODE_LABELS.get(zd.equipment_mode or "") if zd else None
-
-    async def async_select_option(self, option: str) -> None:
-        mode = next(
-            (key for key, label in BLE_EQUIPMENT_MODE_LABELS.items() if label == option),
-            None,
-        )
-        if mode is not None:
-            await self.coordinator.async_set_equipment_mode(mode, zone=self._zone)

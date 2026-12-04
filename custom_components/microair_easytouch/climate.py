@@ -197,7 +197,7 @@ class MicroAirClimate(CoordinatorEntity, ClimateEntity):
     def preset_mode(self) -> str | None:
         if not self.preset_modes:
             return None
-        mode = self.coordinator.heat_mode_for(self._zone)
+        mode = self.coordinator.displayed_heat_mode(self._zone)
         if mode not in HEAT_SOURCE_BY_MODE:
             return None
         return HEAT_SOURCE_LABELS[HEAT_SOURCE_BY_MODE[mode]]
